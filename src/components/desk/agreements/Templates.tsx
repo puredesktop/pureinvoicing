@@ -7,6 +7,7 @@ import { invoiceCommands } from '../../../lib/invoices/workspace'
 import type { AgreementDirection, AgreementKind, AgreementTemplate, InvoiceStore, TemplateField, TemplateFieldSource } from '../../../lib/invoices/types'
 import { Icon, scrollWithin } from '../bits'
 import { Body, Btn, Chip, Field, Input, Kicker, Meta, Mono, Panel, Sec, SecHead, Select, TopBar } from '../deskStyles'
+import { NARROW } from '../../../ui/styles'
 import { agentRefs, templateRefs, templateSectionRefs } from '../../../lib/agentRefs'
 
 const TONE: Record<AgreementDirection, { bg: string; ink: string }> = { client: { bg: 'var(--d-info-bg)', ink: 'var(--d-info-ink)' }, contractor: { bg: 'color-mix(in srgb, #4B5A9E 14%, transparent)', ink: '#4B5A9E' } }
@@ -307,9 +308,12 @@ const Outline = styled.nav`
 `
 const DeskArea = styled.main`
   flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; padding: 22px 26px 60px; display: flex; justify-content: center;
+  ${NARROW} { padding: 10px 0 32px; }
 `
+/** The template as its paper: stays white in every desk theme, as the document it prints to. */
 const Paper = styled.article`
   width: min(680px, 100%); height: max-content; box-sizing: border-box; padding: 38px 50px 46px; background: #fff; color: #1c242c; border-radius: 4px;
+  ${NARROW} { padding: 24px 18px 32px; }
   box-shadow: 0 2px 10px rgba(22, 32, 42, 0.1), 0 0 0 1px rgba(22, 32, 42, 0.05);
   font-family: 'Newsreader Variable', 'Source Serif 4', Georgia, serif; font-size: 14px; line-height: 1.75; display: flex; flex-direction: column; gap: 8px;
   ${chipCss}

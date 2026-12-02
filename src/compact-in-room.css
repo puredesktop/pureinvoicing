@@ -362,3 +362,41 @@ html:has([data-compact-room]) body {
 [data-compact-room] .invoicing-compact-totals dd {
   font-variant-numeric: tabular-nums;
 }
+
+/* Sepia: the desk's warm paper carries into the held view instead of the white above. The --n-* neutrals are the Sepia
+   ones from ui/styles (declared on :root); the fallbacks are the same warm paper. */
+:root[data-platform-surface-palette='sepia']:not([data-platform-theme='dark']) [data-compact-room],
+:root[data-theme='sepia']:not([data-platform-theme='dark']) [data-compact-room] {
+  --platform-colors-text: var(--n-ink, #33260f);
+  --platform-colors-text-secondary: var(--n-soft, #5a4a30);
+  --platform-colors-text-disabled: var(--n-disabled, #a8977a);
+  --platform-colors-elevated: var(--n-sheet, #fcf8ef);
+  --platform-colors-divider: var(--n-fence, #e8dcc4);
+  --platform-colors-border-strong: var(--n-strong, #a8977a);
+  --platform-colors-surface-hover: var(--n-hover, #f1e8d4);
+  --pure-chrome-soft: var(--n-soft, #5a4a30);
+  --pure-chrome-muted: var(--n-soft, #5a4a30);
+  --pure-chrome-paper: var(--n-sheet, #fcf8ef);
+  --pure-chrome-line: var(--n-fence, #e8dcc4);
+  --pure-chrome-well: var(--n-hover, #f1e8d4);
+  --glass-panel: var(--n-sheet, #fcf8ef);
+  --glass-panel-strong: var(--n-sheet, #fcf8ef);
+  --glass-popover: var(--n-sheet, #fcf8ef);
+  --glass-edge-strong: var(--n-strong, #a8977a);
+  --glass-line: var(--n-fence, #e8dcc4);
+  --glass-well: var(--n-hover, #f1e8d4);
+  background: var(--n-sheet, #fcf8ef);
+  color: var(--n-ink, #33260f);
+}
+:root[data-platform-surface-palette='sepia']:not([data-platform-theme='dark']):has([data-compact-room]),
+:root[data-platform-surface-palette='sepia']:not([data-platform-theme='dark']):has([data-compact-room]) body,
+:root[data-theme='sepia']:not([data-platform-theme='dark']):has([data-compact-room]),
+:root[data-theme='sepia']:not([data-platform-theme='dark']):has([data-compact-room]) body,
+:root[data-platform-surface-palette='sepia']:not([data-platform-theme='dark']) [data-compact-room] :is([data-compact-desk] > [data-compact-show], .invoicing-compact, .invoicing-compact-bar),
+:root[data-theme='sepia']:not([data-platform-theme='dark']) [data-compact-room] :is([data-compact-desk] > [data-compact-show], .invoicing-compact, .invoicing-compact-bar) {
+  background: var(--n-sheet, #fcf8ef);
+}
+:root[data-platform-surface-palette='sepia']:not([data-platform-theme='dark']) [data-compact-room] :is(.invoicing-compact-lines th, .invoicing-compact-totals .invoicing-compact-grand),
+:root[data-theme='sepia']:not([data-platform-theme='dark']) [data-compact-room] :is(.invoicing-compact-lines th, .invoicing-compact-totals .invoicing-compact-grand) {
+  border-color: var(--n-line, #d9cbaf);
+}

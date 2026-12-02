@@ -11,6 +11,7 @@ import type { Agreement, AgreementMilestone, InvoiceStore } from '../../../lib/i
 import { DocumentsList, NotesList } from '../Annotations'
 import { Icon, scrollWithin, shortDate } from '../bits'
 import { Body, Btn, Chip, Field, Input, Kicker, Meta, Mono, Panel, Scrim, Sec, SecHead, Select, Sheet, TopBar } from '../deskStyles'
+import { NARROW } from '../../../ui/styles'
 import { AgreementStatusChip, money, parseAmount } from './agreementBits'
 import { NewAgreementSheet, type NewAgreementPreset } from './NewAgreementSheet'
 import { MakeTemplateSheet } from './MakeTemplateSheet'
@@ -419,9 +420,12 @@ const Outline = styled.nav`
 `
 const Desk = styled.main`
   flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; padding: 22px 26px 60px; display: flex; justify-content: center;
+  ${NARROW} { padding: 10px 0 32px; }
 `
+/** The agreement as its paper: stays white in every desk theme, as the document it prints to. */
 const Paper = styled.article`
   width: min(700px, 100%); height: max-content; box-sizing: border-box; padding: 40px 54px 48px; background: #fff; color: #1c242c; border-radius: 4px;
+  ${NARROW} { padding: 24px 18px 32px; .signatures { grid-template-columns: minmax(0, 1fr); } }
   box-shadow: 0 2px 10px rgba(22, 32, 42, 0.1), 0 0 0 1px rgba(22, 32, 42, 0.05);
   font-family: 'Newsreader Variable', 'Source Serif 4', Georgia, serif; font-size: 14px; line-height: 1.6; display: flex; flex-direction: column; gap: 10px;
   .letterhead { display: flex; align-items: baseline; gap: 10px; padding-bottom: 10px; border-bottom: 2px solid var(--d-acc); font-family: var(--d-mono); font-size: 11px; color: #5f6b76; }

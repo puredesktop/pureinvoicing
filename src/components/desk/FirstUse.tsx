@@ -30,7 +30,7 @@ export function FirstUse({ product: p, setup: s, store, disabled }: { product: I
           <Mono style={{ fontSize: 14 }}>{s.nextLabel}</Mono>
           <Hint>{numberingDone ? 'Confirmed. Change the pattern in Business any time.' : 'Set the pattern and the next counter after the invoices you already issued.'}</Hint>
           <span style={{ flex: 1 }} />
-          <div style={{ display: 'flex', gap: 6 }}><Btn $acc={!numberingDone} $quiet={numberingDone} $sm onClick={() => p.navigate('business')}>{numberingDone ? 'Change' : 'Set numbering'}</Btn><Btn $quiet $sm disabled={disabled} onClick={p.registerExisting}>Register a past invoice</Btn></div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxWidth: '100%' }}><Btn $acc={!numberingDone} $quiet={numberingDone} $sm onClick={() => p.navigate('business')}>{numberingDone ? 'Change' : 'Set numbering'}</Btn><Btn $quiet $sm disabled={disabled} onClick={p.registerExisting}>Register a past invoice</Btn></div>
         </Card>
         <Card style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 150 }}>
           {step(3, lookDone, 'How it looks')}

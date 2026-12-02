@@ -1,5 +1,5 @@
 import { styled, css } from 'styled-components'
-import { primaryLook, quiet, quietLabel, selectedRow, statusLabel, type StatusTone } from '../../ui/styles'
+import { NARROW, PHONE, TOUCH, primaryLook, quiet, quietLabel, selectedRow, statusLabel, type StatusTone } from '../../ui/styles'
 
 /**
  * The desk look: white sheets on a neutral grey ground, ruled with hairlines,
@@ -52,6 +52,9 @@ export const Desk = styled.div`
   *, *::before, *::after { box-sizing: border-box; }
   button, input, select, textarea { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid var(--d-acc); outline-offset: 2px; }
+  /* Narrow: four-up inline grids (sheets, the issue summary) halve, and on a phone every inline grid is one column. */
+  ${NARROW} { [style*='grid-template-columns: repeat(4'] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+  ${PHONE} { [style*='grid-template-columns'] { grid-template-columns: minmax(0, 1fr) !important; } }
 `
 
 const frost = css`
@@ -71,6 +74,9 @@ export const TopBar = styled.header`
   ${frost}
   border-width: 0 0 1px;
   border-radius: 0;
+  min-width: 0;
+  /* Narrow: the bar grows and wraps rather than clipping its controls (beats the inline 44px height). */
+  ${NARROW} { height: auto !important; min-height: 44px; flex-wrap: wrap; row-gap: 6px; padding: 6px 10px; }
 `
 export const Wordmark = styled.span`
   font-size: 15px;
@@ -83,6 +89,8 @@ export const Wordmark = styled.span`
 export const Tabs = styled.div`
   display: inline-flex;
   gap: 2px;
+  /* Narrow: the places scroll inside their own strip instead of pushing the bar wider than the window. */
+  ${NARROW} { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 `
 export const Tab = styled.button<{ $on?: boolean }>`
   height: 28px;
@@ -97,6 +105,7 @@ export const Tab = styled.button<{ $on?: boolean }>`
   white-space: nowrap;
   &:hover { background: var(--n-hover); }
   ${({ $on }) => ($on ? css`${selectedRow} border-radius: 3px;` : '')}
+  ${TOUCH} { height: 44px; padding: 0 14px; }
 `
 export const SearchBox = styled.label`
   display: flex;
@@ -112,6 +121,9 @@ export const SearchBox = styled.label`
   input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font-size: 12.5px; color: var(--d-ink); &::placeholder { color: var(--d-muted); } }
   kbd { font: 500 10.5px var(--d-mono); color: var(--d-faint); }
   &:focus-within { border-color: var(--d-acc); }
+  ${NARROW} { flex: 1 1 100%; min-width: 0; width: auto !important; }
+  /* 16px stops iOS zooming in on focus. */
+  ${TOUCH} { height: 44px; input { font-size: 16px; } }
 `
 export const Btn = styled.button<{ $acc?: boolean; $quiet?: boolean; $danger?: boolean; $sm?: boolean }>`
   ${quiet}
@@ -122,12 +134,14 @@ export const Btn = styled.button<{ $acc?: boolean; $quiet?: boolean; $danger?: b
   ${({ $acc }) => ($acc ? primaryLook : '')}
   kbd { font: 500 10.5px var(--d-mono); opacity: 0.75; }
   svg { width: 15px; height: 15px; flex: 0 0 auto; }
+  ${TOUCH} { height: auto; min-height: 44px; padding: 0 ${({ $sm }) => ($sm ? '12px' : '14px')}; }
 `
 export const Pill = styled.button<{ $on?: boolean; $quiet?: boolean }>`
   ${quiet}
   font-weight: 500;
   ${({ $on }) => ($on ? css`${selectedRow} border-radius: 3px; border-color: transparent; font-weight: 600;` : '')}
   .caret { font-size: 9px; opacity: 0.6; }
+  ${TOUCH} { height: auto; min-height: 44px; padding: 0 14px; }
 `
 export type Tone = 'neutral' | 'ok' | 'warn' | 'bad' | 'info' | 'acc'
 const toneInk: Record<Tone, string> = { neutral: 'var(--d-soft)', ok: 'var(--d-ok-ink)', warn: 'var(--d-warn-ink)', bad: 'var(--d-bad-ink)', info: 'var(--d-info-ink)', acc: 'var(--d-acc-ink)' }
@@ -143,18 +157,44 @@ export const Body = styled.div`
   min-height: 0;
   gap: 12px;
   padding: 12px 18px 16px;
+  min-width: 0;
+  /* Narrow: the columns stack and the body scrolls; fixed inline column widths give way to the window. The page held in
+     a room (data-compact-page) keeps its own one-column rules. */
+  ${NARROW} {
+    &:not([data-compact-page]) {
+      flex-direction: column;
+      padding: 10px;
+      overflow: auto;
+      > :is(section, nav, aside) { flex: 0 0 auto !important; width: auto !important; max-width: 100%; min-width: 0; }
+      > main { flex: 1 1 auto !important; width: auto !important; max-width: 100%; min-width: 0; min-height: 70vh; }
+      /* A main that stacks sections (the archive: setup cards, toolbar, list) takes its full height and lets the body scroll,
+         so no section is squeezed below its content and spills over the next. */
+      > main[data-stack] { flex: 0 0 auto !important; > * { flex-shrink: 0; } }
+    }
+  }
 `
 export const Rail = styled.nav`
   width: 264px;
   flex: 0 0 264px;
   @media (max-width: 1080px) { width: 212px; flex-basis: 212px; }
-  @media (max-width: 760px) { display: none; }
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 2px 0;
   min-height: 0;
   overflow: auto;
+  /* Narrow: the rail stays, stacked above the workspace as a wrapping strip of places and filters (Templates and the way
+     back to the list included); headings, totals and notes take a whole line, spacers go. */
+  ${NARROW} {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0;
+    overflow: visible;
+    > button { flex: 0 1 auto; width: auto; max-width: 100%; min-width: 0; border-radius: 3px; }
+    > :not(button) { flex: 1 1 100%; min-width: 0; }
+    > span:empty { display: none; }
+  }
 `
 export const RailRow = styled.button<{ $on?: boolean }>`
   display: flex;
@@ -174,6 +214,7 @@ export const RailRow = styled.button<{ $on?: boolean }>`
   ${({ $on }) => ($on ? selectedRow : '')}
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   small { font-size: 11.5px; color: var(--n-faint); }
+  ${TOUCH} { height: 44px; }
 `
 export const Dot = styled.span<{ $color?: string }>`
   width: 8px;
@@ -206,6 +247,8 @@ export const Main = styled.main`
   display: flex;
   flex-direction: column;
   gap: 12px;
+  /* Narrow: a toolbar row (search, filters, the main action) wraps instead of running off the edge. */
+  ${NARROW} { > div { flex-wrap: wrap; } }
 `
 export const Panel = styled.section<{ $strong?: boolean }>`
   ${frost}
@@ -215,6 +258,7 @@ export const Panel = styled.section<{ $strong?: boolean }>`
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  ${NARROW} { max-width: 100%; > div { flex-wrap: wrap; } }
 `
 export const Card = styled.div`
   background: var(--n-sheet);
@@ -257,6 +301,8 @@ const control = css`
   &:focus { outline: none; border-color: var(--p-text); box-shadow: inset 0 0 0 1px var(--p-text); }
   &[aria-invalid='true'] { border-color: var(--d-bad-ink); }
   &:disabled { opacity: 0.6; }
+  /* 16px stops iOS zooming in on focus. */
+  ${TOUCH} { height: 44px; font-size: 16px; }
 `
 export const Input = styled.input`${control}`
 export const Select = styled.select`${control} padding-right: 26px;`
@@ -267,12 +313,14 @@ export const Area = styled.textarea`
   padding: 8px 10px;
   line-height: 1.45;
   resize: vertical;
+  ${TOUCH} { height: auto; }
 `
 export const Grid = styled.div<{ $cols?: string }>`
   display: grid;
   grid-template-columns: ${({ $cols }) => $cols ?? '1fr 1fr'};
   gap: 10px;
   min-width: 0;
+  ${NARROW} { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
 `
 export const Row = styled.div`
   display: flex;
@@ -343,6 +391,7 @@ export const SegBtn = styled.button<{ $on?: boolean }>`
   white-space: nowrap;
   &:hover { background: var(--n-hover); }
   ${({ $on }) => ($on ? css`${selectedRow} border-radius: 3px;` : '')}
+  ${TOUCH} { height: 44px; min-width: 44px; padding: 0 12px; }
 `
 export const Switch = styled.label<{ $on?: boolean }>`
   display: inline-flex;
@@ -385,6 +434,7 @@ export const Scrim = styled.div`
   justify-content: center;
   padding: 40px 24px 24px;
   background: color-mix(in srgb, var(--platform-colors-text) 22%, transparent);
+  ${NARROW} { padding: 12px 8px 8px; }
 `
 export const Sheet = styled.div`
   ${frost}
@@ -429,6 +479,7 @@ export const MenuItem = styled.button<{ $on?: boolean; $danger?: boolean }>`
   &:hover:not(:disabled) { background: ${({ $on }) => ($on ? 'var(--p-chosen)' : 'var(--n-hover)')}; }
   &:disabled { opacity: 0.5; cursor: default; }
   small { margin-left: auto; padding-left: 14px; font-size: 11.5px; color: var(--n-faint); }
+  ${TOUCH} { height: 44px; }
 `
 export const MenuHead = styled.span`
   padding: 6px 10px 4px;
@@ -476,6 +527,7 @@ export const IconBtn = styled.button`
   padding: 0;
   color: var(--n-soft);
   svg { width: 14px; height: 14px; }
+  ${TOUCH} { width: 44px; height: 44px; }
 `
 export const Slot = styled.div`
   display: flex;

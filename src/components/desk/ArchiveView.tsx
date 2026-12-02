@@ -81,7 +81,7 @@ export function ArchiveView({ product: p, setup: s, store, disabled }: { product
           <Hint>{store.sequence.verified ? 'Assigned when you issue.' : 'Confirm the starting number in Business before issuing.'}</Hint>
         </Card>
       </Rail>
-      <Main>
+      <Main data-stack="">
         {state.firstUse ? <FirstUse product={p} setup={s} store={store} disabled={disabled} /> : null}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <SearchBox><Icon.search /><input type="search" placeholder="Search number, client or reference" value={q.query ?? ''} onChange={event => filter({ query: event.target.value })} /></SearchBox>

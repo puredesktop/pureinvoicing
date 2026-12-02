@@ -18,6 +18,18 @@ import { PALETTE_DARK, PALETTE_LIGHT } from './palette.generated'
 
 const NEUTRAL_LIGHT = `--n-ground: #eef0f2; --n-panel: #f6f7f8; --n-sheet: #ffffff; --n-hover: #eef0f2; --n-selected: #e6e8eb; --n-line: #c8ccd2; --n-fence: #e2e5e8; --n-strong: #8d939b; --n-ink: #14171a; --n-soft: #474c54; --n-faint: #666c75; --n-disabled: #8d939b; --n-text-selection: #d3d7dc; --n-btn-line: #c3c8cf; --n-btn-foot: #a7adb5; --n-zebra: rgb(0 0 0 / 0.025);`
 const NEUTRAL_DARK = `--n-ground: #141414; --n-panel: #212121; --n-sheet: #1c1c1c; --n-hover: #262626; --n-selected: #303030; --n-line: #3a3a3a; --n-fence: #2b2b2b; --n-strong: #6e6e6e; --n-ink: #ededed; --n-soft: #c2c2c2; --n-faint: #9c9c9c; --n-disabled: #7d7d7d; --n-text-selection: #4a4a4a; --n-btn-line: #3a3a3a; --n-btn-foot: #5a5a5a; --n-zebra: rgb(255 255 255 / 0.03);`
+/**
+ * Sepia surface palette. Declared on :root, where the platform puts its own --platform-colors-* values, so each neutral
+ * resolves to the platform's Sepia token there; ROLES on body then maps the shared variables back onto these neutrals
+ * (different elements, so no cycle). Accent and status colours are unchanged.
+ */
+const NEUTRAL_SEPIA = `--n-ground: var(--platform-colors-bg, #f4ecd8); --n-panel: var(--platform-colors-surface-subtle, #f7f0e1); --n-sheet: var(--platform-colors-surface, #fcf8ef); --n-hover: var(--platform-colors-surface-hover, #f1e8d4); --n-selected: var(--platform-colors-surface-selected, #eadfc6); --n-line: var(--platform-colors-border, #d9cbaf); --n-fence: var(--platform-colors-divider, #e8dcc4); --n-strong: #a8977a; --n-ink: var(--platform-colors-text, #33260f); --n-soft: var(--platform-colors-text-secondary, #5a4a30); --n-faint: var(--platform-colors-text-muted, #7a6a4f); --n-disabled: #a8977a; --n-text-selection: #e6d6b0; --n-btn-line: #d2c3a5; --n-btn-foot: #b9a888; --n-zebra: rgb(90 60 20 / 0.035);`
+const SEPIA_ROOT = `:root[data-platform-surface-palette='sepia']:not([data-platform-theme='dark']), :root[data-theme='sepia']:not([data-platform-theme='dark'])`
+
+/** Touch: on a coarse pointer or a narrow window every control is at least 44px to press. Desktop keeps its density. */
+export const TOUCH = '@media (pointer: coarse), (max-width: 768px)'
+export const NARROW = '@media (max-width: 768px)'
+export const PHONE = '@media (max-width: 480px)'
 
 /** Invoicing's colour on everything the frame draws in the app's colour: the wordmark, the desk dot, the main action. */
 const FRAME = `--app-acc: var(--p-text); --app-bg: var(--n-panel); --app-text: var(--p-deep); --app-block: var(--p-deep); --app-primary-fill: var(--p-text); --pure-chrome-accent: var(--p-text); --pure-chrome-on-accent: var(--p-on-text);`
@@ -207,7 +219,20 @@ export const InvoicingStyles = createGlobalStyle`
     ${FRAME}
   }
   :root:not([data-platform-theme='dark']) { ${PALETTE_LIGHT} ${NEUTRAL_LIGHT} }
+  /* Sepia: the desk's warm surface palette, after the light neutrals so it wins. */
+  ${SEPIA_ROOT} { ${NEUTRAL_SEPIA} }
   :root body { ${ROLES} }
+
+  /* The page never moves sideways when a scrollbar comes and goes, and never scrolls sideways at all: wide tables
+     scroll inside their own box. */
+  html { scrollbar-gutter: stable; }
+  html, body { max-width: 100%; overflow-x: clip; }
+  /* Held in a page (compact-in-room.css), the view is often under 768px on a desktop with a mouse: there it keeps its
+     desk density. A coarse pointer keeps the 44px targets. */
+  @media (pointer: fine) and (max-width: 768px) {
+    [data-compact-room] button:not(.invoicing-compact-row) { height: 28px; min-height: 0; }
+    [data-compact-room] :is(input:not([type='checkbox'], [type='radio']), select) { height: 30px; min-height: 0; font-size: 13px; }
+  }
   /* The frame again: the platform names this app's colour on [data-app] too. */
   :root [data-app] { ${FRAME} }
 
