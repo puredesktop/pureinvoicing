@@ -9,6 +9,9 @@ import { invoiceCommands, invoiceRepository } from '../lib/invoices/workspace'
 import { applyContentPatch, issuedLabel, provisionalLabel } from '../lib/invoices/updates'
 import { archiveStats } from '../lib/invoices/stats'
 import type { MarkRequest } from '../lib/invoices/lifecycle'
+import type { IssueCreditNoteInput, RecordPartialPaymentInput } from '../lib/invoices/ledger'
+import { dueSchedules, type SaveRecurringScheduleInput, type StageDueDraftsOptions } from '../lib/invoices/recurring'
+import type { RecurringScheduleStatus } from '../lib/invoices/types'
 import { chooseDocumentFile, chooseImportFile, openLinkedDocument, toggleAgentDrawer } from '../bridge/platformBridge'
 import type { ImportPreview, ImportSource } from '../lib/invoices/importCommands'
 import { useInvoiceNavigation } from './useInvoiceNavigation'
@@ -121,9 +124,40 @@ export function useInvoiceProduct(settings: AppSettings, store: InvoiceStore, re
     finally { setBusy(false) }
   }
   const stats = archiveStats(store)
+  const dueRecurring = dueSchedules(store)
   return {
-    destination: navigation.navigation.destination, selected, selectedId, issued, version, archive, archiveQuery, pageOffset, archiveClients, stats,
+    destination: navigation.navigation.destination, selected, selectedId, issued, version, archive, archiveQuery, pageOffset, archiveClients, stats, dueRecurring,
     selectedClientId: navigation.navigation.selectedClientId ?? null,
+    selectedScheduleId: navigation.navigation.selectedScheduleId ?? null,
+    openSchedule: (scheduleId: string | null) => run(async () => { await persistEdits(); await navigation.updateNavigation({ destination: 'recurring', selectedScheduleId: scheduleId }) }),
+    saveRecurringSchedule: (input: SaveRecurringScheduleInput) => run(async () => {
+      const r = await invoiceCommands.saveRecurringSchedule(input)
+      setMessage(`Saved recurring schedule “${r.schedule.title}”. Drafts are staged for review — never auto-sent.`)
+      await navigation.updateNavigation({ destination: 'recurring', selectedScheduleId: r.schedule.id })
+    }),
+    toggleRecurringSchedule: (scheduleId: string, status?: RecurringScheduleStatus) => run(async () => {
+      const r = await invoiceCommands.toggleRecurringSchedule({ scheduleId, status })
+      setMessage(`Schedule “${r.schedule.title}” is now ${r.schedule.status}.`)
+    }),
+    deleteRecurringSchedule: (scheduleId: string) => run(async () => {
+      await invoiceCommands.deleteRecurringSchedule({ scheduleId })
+      setMessage('Recurring schedule removed. Previously staged drafts stay untouched.')
+      if (navigation.navigation.selectedScheduleId === scheduleId) await navigation.updateNavigation({ selectedScheduleId: null })
+    }),
+    stageDueRecurringDrafts: (options?: Omit<StageDueDraftsOptions, 'idFactory'>) => run(async () => {
+      const r = await invoiceCommands.stageDueRecurringDrafts(options ?? {})
+      if (r.stagedCount === 0) setMessage('No active recurring schedules are due yet.')
+      else setMessage(`Staged ${r.stagedCount} recurring draft${r.stagedCount === 1 ? '' : 's'} for human review. Review and issue when ready — nothing was sent.`)
+    }),
+    recordPartialPayment: (input: RecordPartialPaymentInput) => run(async () => {
+      const r = await invoiceCommands.recordPartialPayment(input)
+      const label = store.invoices[input.invoiceId] ? issuedLabel(store, store.invoices[input.invoiceId]) : input.invoiceId
+      setMessage(r.balance.ledgerStatus === 'paid' ? `Payment recorded on ${label} — invoice is now settled.` : `Recorded partial payment on ${label}. Remaining balance due: ${r.balance.balanceDue} ${r.balance.currency ?? ''}.`)
+    }),
+    issueCreditNote: (input: IssueCreditNoteInput) => run(async () => {
+      const r = await invoiceCommands.issueCreditNote(input)
+      setMessage(`Issued immutable credit note ${r.creditNote.numberText} (−${r.creditNote.total} ${r.creditNote.currency}).`)
+    }),
     /** The label this draft would get if issued now, or the issued label. */
     label: issued ? issuedLabel(store, issued) : selected ? selected.correctionOf ? issuedLabel(store, store.invoices[selected.correctionOf]) : provisionalLabel(store, content?.invoiceDate) : provisionalLabel(store, null),
     labelFor: (invoiceId: string) => (store.invoices[invoiceId] ? issuedLabel(store, store.invoices[invoiceId]) : null),

@@ -1,6 +1,6 @@
-import { calculateInvoice } from './calculations'
 import { localToday } from './defaults'
 import { invoiceStanding } from './lifecycle'
+import { calculateInvoiceBalance, invoiceCreditNotes } from './ledger'
 import { sumMoney } from './money'
 import type { InvoiceStore } from './types'
 
@@ -44,18 +44,23 @@ export function archiveStats(store: InvoiceStore, today: string = localToday()):
   for (const invoice of Object.values(store.invoices)) {
     const version = invoice.versions.find(candidate => candidate.id === invoice.currentVersionId) ?? invoice.versions[invoice.versions.length - 1]
     const content = version.content
-    const total = calculateInvoice(content).total
+    const balance = calculateInvoiceBalance(invoice, invoiceCreditNotes(store, invoice.id))
+    const total = balance.originalTotal
     const currency = content.currency ?? ''
-    const standing = invoiceStanding(invoice, today)
+    const standing = invoiceStanding(invoice, today, balance.ledgerStatus)
     counts.issued++
     if (invoice.historical) counts.historical++
-    if (standing.mark === 'paid') counts.paid++
+    if (standing.mark === 'paid' || standing.mark === 'credited') counts.paid++
     else { counts.awaiting++; if (standing.mark === 'overdue') counts.overdue++; if (standing.mark === 'sent') counts.sent++ }
     const inYear = (content.invoiceDate ?? version.issuedAt).startsWith(String(year))
     for (const map of inYear ? [perCurrency, everCurrency] : [everCurrency]) {
       const row = map.get(currency) ?? { invoiced: [], collected: [], outstanding: [], overdue: [], count: 0 }
       row.invoiced.push(total); row.count++
-      if (standing.mark === 'paid') row.collected.push(total); else { row.outstanding.push(total); if (standing.mark === 'overdue') row.overdue.push(total) }
+      if (balance.paidTotalMinor > 0n) row.collected.push(balance.paidTotal)
+      if (balance.balanceDueMinor > 0n) {
+        row.outstanding.push(balance.balanceDue)
+        if (standing.mark === 'overdue') row.overdue.push(balance.balanceDue)
+      }
       map.set(currency, row)
     }
     const key = content.clientId ?? `name:${content.recipient.name.trim().toLocaleLowerCase()}`
@@ -63,9 +68,9 @@ export function archiveStats(store: InvoiceStore, today: string = localToday()):
     client.count++
     client.name = store.clients[content.clientId ?? '']?.name ?? client.name
     client.amounts.push(total)
-    if (standing.mark !== 'paid') client.open.push(total)
+    if (balance.balanceDueMinor > 0n) client.open.push(balance.balanceDue)
     if (standing.mark === 'overdue') client.overdueCount++
-    if (invoice.marks?.paidAt && content.invoiceDate) client.paidDays.push(days(content.invoiceDate, invoice.marks.paidAt))
+    if (balance.ledgerStatus === 'paid' && balance.latestPaymentDate && content.invoiceDate) client.paidDays.push(days(content.invoiceDate, balance.latestPaymentDate))
     const issuedAt = version.issuedAt
     if (!client.lastIssuedAt || issuedAt > client.lastIssuedAt) client.lastIssuedAt = issuedAt
     perClient.set(key, client)

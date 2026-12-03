@@ -1,12 +1,12 @@
 import { localToday, newId } from './defaults'
-import type { InvoiceStore, IssuedInvoice } from './types'
+import type { InvoiceLedgerStatus, InvoiceStore, IssuedInvoice } from './types'
 
 /**
  * Where an issued invoice stands. Issued is what the app did; sent and paid
- * are marks the person sets (or PureMail sets on send); overdue is computed
- * from the due date and nothing else. No ledger, no inference.
+ * are marks the person sets (or PureMail sets on send); ledgerStatus reflects
+ * partial payments & credit notes when present; overdue is computed from the due date.
  */
-export type InvoiceMark = 'issued' | 'sent' | 'overdue' | 'paid'
+export type InvoiceMark = 'issued' | 'sent' | 'overdue' | 'partially_paid' | 'paid' | 'credited' | 'overpaid_guard'
 
 export interface InvoiceStanding {
   mark: InvoiceMark
@@ -46,16 +46,27 @@ function daysBetween(from: string, to: string): number {
   return Math.round((parse(to) - parse(from)) / 86_400_000)
 }
 
-export function invoiceStanding(invoice: IssuedInvoice, today: string = localToday()): InvoiceStanding {
+export function invoiceStanding(invoice: IssuedInvoice, today: string = localToday(), ledgerStatus?: InvoiceLedgerStatus): InvoiceStanding {
   const version = invoice.versions.find(candidate => candidate.id === invoice.currentVersionId) ?? invoice.versions[invoice.versions.length - 1]
   const dueDate = version?.content.dueDate ?? null
-  if (invoice.marks?.paidAt) return { mark: 'paid', dueDate, daysOverdue: 0, daysUntilDue: dueDate ? daysBetween(today, dueDate) : null }
   const daysUntilDue = dueDate ? daysBetween(today, dueDate) : null
+  if (ledgerStatus === 'overpaid_guard') return { mark: 'overpaid_guard', dueDate, daysOverdue: 0, daysUntilDue }
+  if (ledgerStatus === 'credited') return { mark: 'credited', dueDate, daysOverdue: 0, daysUntilDue }
+  if (ledgerStatus === 'paid' || (!ledgerStatus && invoice.marks?.paidAt)) return { mark: 'paid', dueDate, daysOverdue: 0, daysUntilDue }
   if (daysUntilDue !== null && daysUntilDue < 0) return { mark: 'overdue', dueDate, daysOverdue: -daysUntilDue, daysUntilDue }
+  if (ledgerStatus === 'partially_paid') return { mark: 'partially_paid', dueDate, daysOverdue: 0, daysUntilDue }
   return { mark: invoice.marks?.sentAt ? 'sent' : 'issued', dueDate, daysOverdue: 0, daysUntilDue }
 }
 
-export const MARK_LABEL: Record<InvoiceMark, string> = { issued: 'Issued', sent: 'Sent', overdue: 'Overdue', paid: 'Paid' }
+export const MARK_LABEL: Record<InvoiceMark, string> = {
+  issued: 'Issued',
+  sent: 'Sent',
+  overdue: 'Overdue',
+  partially_paid: 'Partially paid',
+  paid: 'Paid',
+  credited: 'Credited',
+  overpaid_guard: 'Overpaid',
+}
 
 export type MarkRequest =
   | { kind: 'sent'; at?: string; to?: string }

@@ -15,13 +15,16 @@ export function HeaderTools({ product: p, workspace: w }: { product: InvoiceProd
         <Btn $quiet $sm onClick={() => p.openInvoice(null)} title="Back to the archive"><Icon.back />Invoices</Btn>
       ) : (
         <Tabs role="tablist" aria-label="Places">
-          {([['invoices', 'Invoices'], ['proposals', 'Proposals'], ['agreements', 'Agreements'], ['clients', 'Clients'], ['contractors', 'Contractors'], ['library', 'Library']] as const).map(([key, label]) => (
-            <Tab key={key} role="tab" aria-selected={p.destination === key} $on={p.destination === key} disabled={!loaded || p.busy} onClick={() => p.navigate(key)}>{label}</Tab>
+          {([['invoices', 'Invoices'], ['recurring', 'Recurring'], ['proposals', 'Proposals'], ['agreements', 'Agreements'], ['clients', 'Clients'], ['contractors', 'Contractors'], ['library', 'Library']] as const).map(([key, label]) => (
+            <Tab key={key} role="tab" aria-selected={p.destination === key} $on={p.destination === key} disabled={!loaded || p.busy} onClick={() => p.navigate(key)}>
+              {label}
+              {key === 'recurring' && p.dueRecurring.length > 0 ? <span className="count" title={`${p.dueRecurring.length} due for draft staging`}>{p.dueRecurring.length}</span> : null}
+            </Tab>
           ))}
         </Tabs>
       )}
       <span style={{ flex: 1 }} />
-      <Meta style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }} role="status"><Dot $color={saveTone} />{saveWords}</Meta>
+      <Meta style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', flex: '0 0 auto' }} role="status"><Dot $color={saveTone} />{saveWords}</Meta>
     </div>
   )
 }

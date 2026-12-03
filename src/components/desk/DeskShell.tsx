@@ -6,6 +6,7 @@ import type { InvoiceProduct } from '../../hooks/useInvoiceProduct'
 import type { useInvoiceWorkspace } from '../../hooks/useInvoiceWorkspace'
 import { WorkspaceSaveStatus } from '../WorkspaceSaveStatus'
 import { ArchiveView } from './ArchiveView'
+import { RecurringView } from './RecurringView'
 import { AgreementsView } from './agreements/AgreementsView'
 import { ProposalsView } from './proposals/ProposalsView'
 import { ContractorsView } from './agreements/ContractorsView'
@@ -59,7 +60,7 @@ export function DeskShell({ workspace: w, setup: s, product: p, directory: d, lo
   }, [])
   const { desk, show } = compactAttrs(compact)
   const proposalOpen = p.destination === 'proposals' && !!p.selectedProposalId && !!w.value.proposals?.[p.selectedProposalId]
-  const draftOpen = !['proposals', 'agreements', 'contractors', 'clients', 'library'].includes(p.destination) && !!p.selectedId && !p.issued && !!p.selected
+  const draftOpen = !['recurring', 'proposals', 'agreements', 'contractors', 'clients', 'library'].includes(p.destination) && !!p.selectedId && !p.issued && !!p.selected
   // A draft or an offer shows its own page, so edits save just as they do in the full app. Everything else is the compact view.
   const pageShown = loaded && (proposalOpen || draftOpen)
   return (
@@ -69,6 +70,8 @@ export function DeskShell({ workspace: w, setup: s, product: p, directory: d, lo
       {p.error ? <div {...show} style={{ padding: '10px 18px 0' }}><Callout $tone="bad"><Icon.warn /><span><b>That did not go through.</b> {p.error} Your work is kept.</span></Callout></div> : null}
       {!loaded ? (
         <div style={{ display: 'flex', flex: 1, alignItems: 'center', justifyContent: 'center' }}><Meta>{w.storageUnavailable ? 'Invoice storage is unavailable in this session. Reopen PureInvoicing once PureDesktop has granted filesystem access.' : 'Loading your invoices…'}</Meta></div>
+      ) : p.destination === 'recurring' ? (
+        <RecurringView product={p} store={w.value} disabled={disabled} />
       ) : p.destination === 'proposals' ? (
         <ProposalsView product={p} store={w.value} disabled={disabled} compact={compact} />
       ) : p.destination === 'agreements' ? (

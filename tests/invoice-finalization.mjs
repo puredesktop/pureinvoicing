@@ -13,7 +13,9 @@ try {
   await writeFile(join(dir, 'package.json'), '{"type":"module"}')
   for (const file of ['lib/invoices/templatePreview', 'lib/invoices/finalization', 'lib/invoices/presentationCommands', 'lib/invoices/versionDocuments', 'lib/invoices/calculations',
     'lib/invoices/defaults', 'lib/invoices/parse', 'lib/invoices/repository', 'lib/invoices/updates', 'lib/invoices/commands', 'lib/invoices/queries',
-    'lib/invoices/lifecycle', 'lib/invoices/annotations', 'lib/invoices/templates', 'lib/invoices/agreements', 'lib/invoices/numbering', 'lib/invoices/money', 'lib/invoices/stats', 'bridge/invoiceStorageCapabilities']) {
+    'lib/invoices/lifecycle', 'lib/invoices/annotations', 'lib/invoices/templates', 'lib/invoices/agreements', 'lib/invoices/numbering', 'lib/invoices/money', 'lib/invoices/stats',
+    'lib/invoices/qrCode', 'lib/invoices/epcSepa', 'lib/invoices/paymentLinks', 'lib/invoices/ledger', 'lib/invoices/ledgerCommands', 'lib/invoices/recurring', 'lib/invoices/recurringCommands',
+    'bridge/invoiceStorageCapabilities']) {
     const source = await readFile(`src/${file}.ts`, 'utf8')
     const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
     await writeFile(join(dir, `src/${file}.js`), code.replace(/(from\s+['"])(\.[^'"]+)(['"])/g, '$1$2.js$3'))
@@ -28,7 +30,7 @@ try {
   for (const file of ['agents/handlers/index', 'agents/replies', 'agents/validateDomainArguments', 'agents/domainSchemas',
     'ui/palette.generated', 'ui/styles',
     'components/desk/IssueSheet', 'components/desk/IssuedView', 'components/desk/PreviewPane', 'components/desk/bits', 'components/desk/deskStyles',
-    'lib/invoices/dates', 'lib/agentRefs', 'components/desk/PaymentDialog', 'components/desk/Annotations']) {
+    'lib/invoices/dates', 'lib/agentRefs', 'components/desk/PaymentDialog', 'components/desk/CreditNoteDialog', 'components/desk/Annotations']) {
     const extension = file.endsWith('deskStyles') || file.startsWith('agents') || file.startsWith('lib') || file.startsWith('ui/') ? 'ts' : 'tsx'
     const source = await readFile(`src/${file}.${extension}`, 'utf8')
     const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX } }).outputText
@@ -57,7 +59,7 @@ try {
     } }
   await writeFile(join(dir, 'src/lib/invoices/assets.js'), 'export const {digest,readRetainedAsset,importInvoiceAsset} = globalThis.finalizationTest')
   await writeFile(join(dir, 'src/lib/invoices/rendering.js'), 'export const {renderInvoice,requirePrintableInvoice} = globalThis.finalizationTest')
-  await writeFile(join(dir, 'src/lib/invoices/presentation.js'), 'export const presentationDiagnostics = () => []')
+  await writeFile(join(dir, 'src/lib/invoices/presentation.js'), 'export const presentationDiagnostics = () => []; export const invoiceHtml = () => ""')
   await writeFile(join(dir, 'src/bridge/platformBridge.js'), 'export const {exportInvoiceBytes} = globalThis.finalizationTest')
   const load = name => import(pathToFileURL(join(dir, `src/lib/invoices/${name}.js`)))
   const { emptyStore } = await load('defaults'), u = await load('updates')

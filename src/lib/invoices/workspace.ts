@@ -6,6 +6,8 @@ import { createImportCommands } from './importCommands'
 import { createLibraryCommands } from './libraryCommands'
 import { createAgreementCommands } from './agreementCommands'
 import { createProposalCommands } from './proposalCommands'
+import { createLedgerCommands } from './ledgerCommands'
+import { createRecurringCommands } from './recurringCommands'
 import { InvoiceRepository } from './repository'
 // Standalone dev (the Vite page opened directly): the workspace lives in localStorage so the UI can be worked on without the shell. Rendering still needs the shell.
 const STANDALONE_KEY = 'puredesktop:invoicing:workspace'
@@ -19,6 +21,8 @@ const presentation = createPresentationCommands(invoiceRepository)
 export const invoiceCommands = {
   ...core, ...presentation, ...createFinalizationCommands(invoiceRepository, presentation.exportInvoicePdf), ...createImportCommands(invoiceRepository), ...createAgreementCommands(invoiceRepository), ...createLibraryCommands(invoiceRepository),
   ...createProposalCommands(invoiceRepository, exportProposalHtmlFile),
+  ...createLedgerCommands(invoiceRepository),
+  ...createRecurringCommands(invoiceRepository),
   setDefaultTemplate: (settings: Partial<import('./types').Presentation>) => presentation.updatePresentation({ target: { kind: 'defaultTemplate' }, settings }),
   setDraftPresentation: (draftId: string, settings: Partial<import('./types').Presentation>) => presentation.updatePresentation({ target: { kind: 'draft', draftId }, settings }),
   async getInvoice(args: Parameters<typeof core.getInvoice>[0]) {

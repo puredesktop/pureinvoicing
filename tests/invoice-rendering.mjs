@@ -12,7 +12,7 @@ try {
   await mkdir(join(dir, 'src/lib/invoices'), { recursive: true })
   await mkdir(join(dir, 'src/bridge'), { recursive: true })
   await writeFile(join(dir, 'package.json'), '{"type":"module"}')
-  for (const name of ['rendering', 'presentation', 'calculations', 'defaults', 'parse', 'versionDocuments', 'money', 'lifecycle', 'dates']) {
+  for (const name of ['rendering', 'presentation', 'calculations', 'defaults', 'parse', 'versionDocuments', 'money', 'lifecycle', 'dates', 'qrCode', 'epcSepa', 'paymentLinks', 'ledger', 'updates', 'numbering']) {
     let source = await readFile(`src/lib/invoices/${name}.ts`, 'utf8')
     if (name === 'presentation') source = source.replace("import fontCss from './fonts/embedded.css?raw'", `const fontCss = ${JSON.stringify(await readFile('src/lib/invoices/fonts/embedded.css', 'utf8'))}`)
     const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/(from\s+['"])(\.[^'"]+)(['"])/g, '$1$2.js$3')

@@ -2,6 +2,7 @@ import { unbilledPeriods, partyName, periodLabel } from './agreements'
 import { calculateInvoice } from './calculations'
 import { localToday } from './defaults'
 import { invoiceStanding } from './lifecycle'
+import { calculateInvoiceBalance, invoiceCreditNotes } from './ledger'
 import { archiveStats } from './stats'
 import type { Agreement, InvoiceContent, InvoiceStore, IssuedInvoice } from './types'
 import { issuedLabel } from './updates'
@@ -87,11 +88,16 @@ export function invoicingShare(store: InvoiceStore, now: Date = new Date()): Inv
   const owedToUs: OwedInvoice[] = [], paid: PaidInvoice[] = []
   for (const invoice of Object.values(store.invoices)) {
     const content = currentContent(invoice)
-    const line = { number: issuedLabel(store, invoice), client: clientOf(store, content), amount: amountOf(content), currency: content.currency ?? currency }
-    const paidOn = invoice.marks?.paidAt
-    if (paidOn) { if (paidOn >= paidSince) paid.push({ ...line, paidOn }); continue }
-    const standing = invoiceStanding(invoice, today)
-    owedToUs.push({ ...line, issued: content.invoiceDate ?? currentIssuedAt(invoice), due: standing.dueDate, daysOverdue: standing.daysOverdue })
+    const balance = calculateInvoiceBalance(invoice, invoiceCreditNotes(store, invoice.id))
+    const base = { number: issuedLabel(store, invoice), client: clientOf(store, content), currency: content.currency ?? currency }
+    if (balance.balanceDueMinor === 0n) {
+      if (balance.paidTotalMinor > 0n && balance.latestPaymentDate && balance.latestPaymentDate >= paidSince) {
+        paid.push({ ...base, amount: Number(balance.paidTotal), paidOn: balance.latestPaymentDate })
+      }
+      continue
+    }
+    const standing = invoiceStanding(invoice, today, balance.ledgerStatus)
+    owedToUs.push({ ...base, amount: Number(balance.balanceDue), issued: content.invoiceDate ?? currentIssuedAt(invoice), due: standing.dueDate, daysOverdue: standing.daysOverdue })
   }
   owedToUs.sort((a, b) => b.daysOverdue - a.daysOverdue || (a.due ?? '9999').localeCompare(b.due ?? '9999') || a.number.localeCompare(b.number))
   paid.sort((a, b) => b.paidOn.localeCompare(a.paidOn) || a.number.localeCompare(b.number))
