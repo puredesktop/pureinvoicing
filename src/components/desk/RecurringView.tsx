@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { InvoiceProduct } from '../../hooks/useInvoiceProduct'
 import { calculateInvoice } from '../../lib/invoices/calculations'
 import { COMMON_CURRENCIES, localToday } from '../../lib/invoices/defaults'
@@ -124,11 +124,44 @@ export function RecurringView({
   const selected = p.selectedScheduleId ? store.recurringSchedules?.[p.selectedScheduleId] : undefined
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState<ScheduleFormState>(() => (selected ? formFromSchedule(selected) : emptyForm(store)))
+  const baselineRef = useRef<ScheduleFormState | null>(selected ? formFromSchedule(selected) : null)
 
   useEffect(() => {
-    if (creating) return
-    if (selected) setForm(formFromSchedule(selected))
-    else setForm(emptyForm(store))
+    if (creating) {
+      baselineRef.current = null
+      return
+    }
+    if (!selected) {
+      baselineRef.current = null
+      setForm(emptyForm(store))
+      return
+    }
+    const incoming = formFromSchedule(selected)
+    const prevBase = baselineRef.current
+    if (!prevBase || prevBase.id !== incoming.id) {
+      baselineRef.current = incoming
+      setForm(incoming)
+      return
+    }
+    // Merge concurrent remote updates only into untouched fields so unsaved local edits survive background syncs.
+    setForm(current => ({
+      ...current,
+      id: incoming.id,
+      title: current.title === prevBase.title ? incoming.title : current.title,
+      clientId: current.clientId === prevBase.clientId ? incoming.clientId : current.clientId,
+      recipientName: current.recipientName === prevBase.recipientName ? incoming.recipientName : current.recipientName,
+      recipientAddress: current.recipientAddress === prevBase.recipientAddress ? incoming.recipientAddress : current.recipientAddress,
+      recipientEmail: current.recipientEmail === prevBase.recipientEmail ? incoming.recipientEmail : current.recipientEmail,
+      currency: current.currency === prevBase.currency ? incoming.currency : current.currency,
+      cadence: current.cadence === prevBase.cadence ? incoming.cadence : current.cadence,
+      startDate: current.startDate === prevBase.startDate ? incoming.startDate : current.startDate,
+      nextRunDate: current.nextRunDate === prevBase.nextRunDate ? incoming.nextRunDate : current.nextRunDate,
+      termsDays: current.termsDays === prevBase.termsDays ? incoming.termsDays : current.termsDays,
+      notes: current.notes === prevBase.notes ? incoming.notes : current.notes,
+      paymentLinkUrl: current.paymentLinkUrl === prevBase.paymentLinkUrl ? incoming.paymentLinkUrl : current.paymentLinkUrl,
+      lineItems: JSON.stringify(current.lineItems) === JSON.stringify(prevBase.lineItems) ? incoming.lineItems : current.lineItems,
+    }))
+    baselineRef.current = incoming
   }, [selected?.id, selected?.updatedAt, creating])
 
   const clients = Object.values(store.clients).sort((a, b) => a.name.localeCompare(b.name))
@@ -196,10 +229,11 @@ export function RecurringView({
     const nextLink = form.paymentLinkUrl.trim() || undefined
 
     if (!creating && selected) {
-      // Send only fields that changed so concurrent updates (e.g. nextRunDate advanced by another copy) are preserved.
+      // Send only fields that changed so concurrent updates (e.g. nextRunDate advanced by another copy) are preserved,
+      // using explicit null when clearing optional clientId or paymentLinkUrl.
       const patch: import('../../lib/invoices/recurring').RecurringSchedulePatch = {}
       if (form.title.trim() !== selected.title) patch.title = form.title
-      if ((form.clientId || undefined) !== selected.clientId) patch.clientId = form.clientId || undefined
+      if ((form.clientId || undefined) !== selected.clientId) patch.clientId = form.clientId ? form.clientId : null
       if (JSON.stringify(nextRecipient) !== JSON.stringify(selected.recipient)) patch.recipient = nextRecipient
       if (form.currency !== selected.currency) patch.currency = form.currency
       if (JSON.stringify(parsedLines) !== JSON.stringify(selected.lineItems)) patch.lineItems = parsedLines
@@ -208,7 +242,7 @@ export function RecurringView({
       if (form.nextRunDate !== selected.nextRunDate) patch.nextRunDate = form.nextRunDate
       if (nextTermsDays !== selected.termsDays) patch.termsDays = nextTermsDays
       if (form.notes !== selected.notes) patch.notes = form.notes
-      if (nextLink !== selected.paymentLinkUrl) patch.paymentLinkUrl = nextLink
+      if (nextLink !== selected.paymentLinkUrl) patch.paymentLinkUrl = nextLink ?? null
       void p.updateRecurringSchedule(selected.id, patch)
       return
     }

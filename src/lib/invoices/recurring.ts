@@ -136,7 +136,12 @@ export interface SaveRecurringScheduleInput {
   status?: RecurringScheduleStatus
 }
 
-export type RecurringSchedulePatch = Partial<Omit<SaveRecurringScheduleInput, 'id' | 'mode'>>
+export type RecurringSchedulePatch = Partial<Omit<SaveRecurringScheduleInput, 'id' | 'mode' | 'clientId' | 'paymentLinkUrl'>> & {
+  /** Pass null to explicitly clear clientId; omit/undefined to preserve existing. */
+  clientId?: string | null
+  /** Pass null to explicitly clear paymentLinkUrl; omit/undefined to preserve existing. */
+  paymentLinkUrl?: string | null
+}
 
 export function saveRecurringSchedule(
   store: InvoiceStore,
@@ -217,7 +222,7 @@ export function updateRecurringSchedule(
       id: existing.id,
       mode: 'update',
       title: patch.title !== undefined ? patch.title : existing.title,
-      clientId: patch.clientId !== undefined ? patch.clientId : existing.clientId,
+      clientId: patch.clientId === null ? undefined : patch.clientId !== undefined ? patch.clientId : existing.clientId,
       recipient: patch.recipient !== undefined ? patch.recipient : existing.recipient,
       currency: patch.currency !== undefined ? patch.currency : existing.currency,
       lineItems: patch.lineItems !== undefined ? patch.lineItems : existing.lineItems,
@@ -227,7 +232,7 @@ export function updateRecurringSchedule(
       termsDays: patch.termsDays !== undefined ? patch.termsDays : existing.termsDays,
       notes: patch.notes !== undefined ? patch.notes : existing.notes,
       paymentInstructions: patch.paymentInstructions !== undefined ? patch.paymentInstructions : existing.paymentInstructions,
-      paymentLinkUrl: patch.paymentLinkUrl !== undefined ? patch.paymentLinkUrl : existing.paymentLinkUrl,
+      paymentLinkUrl: patch.paymentLinkUrl === null ? undefined : patch.paymentLinkUrl !== undefined ? patch.paymentLinkUrl : existing.paymentLinkUrl,
       status: patch.status !== undefined ? patch.status : existing.status,
     },
     now,
@@ -269,6 +274,8 @@ export interface StageDueDraftsOptions {
   catchUp?: boolean
   /** Explicitly allow restaging a previously processed billing date (replacement draft). */
   allowRestage?: boolean
+  /** Snapshot of intended (scheduleId, runDate) pairs captured before a transaction so concurrent replays never stage a later period. */
+  expectedRuns?: ReadonlyArray<{ scheduleId: string; runDate: string }>
   maxPerSchedule?: number
   idFactory?: () => string
 }
@@ -308,8 +315,17 @@ export function stageDueDrafts(
     ...sender
   } = store.business
 
+  const expectedMap = options.expectedRuns
+    ? new Map(options.expectedRuns.map(run => [run.scheduleId, run.runDate]))
+    : null
+
   for (const schedule of candidates) {
     if (schedule.status !== 'active' || schedule.nextRunDate > today) continue
+    if (expectedMap) {
+      const expectedDate = expectedMap.get(schedule.id)
+      // Another copy already advanced or processed this schedule's approved run date — skip instead of staging the next period.
+      if (!expectedDate || schedule.nextRunDate !== expectedDate) continue
+    }
 
     const anchorDay = parseIsoDay(schedule.startDate)[2]
     let cursor = schedule.nextRunDate

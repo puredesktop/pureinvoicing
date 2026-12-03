@@ -127,6 +127,7 @@ export function IssuedView({ product: p, store, disabled, compact = false }: { p
             dueDate: standing.dueDate ?? undefined,
             marks: invoice.marks,
             legacyPaidMarkOnly: balance.legacyPaidMarkOnly,
+            versionId: invoice.currentVersionId,
           }}
           disabled={disabled}
           onSave={(request, id) => void p.markInvoice(request, id)}
@@ -179,6 +180,7 @@ export function IssuedView({ product: p, store, disabled, compact = false }: { p
               <Icon.warn />
               <span><b>Overpaid by <Mono>{formatMoney(balance.overpaidAmount, c.currency)}</Mono>.</b> Credit notes plus payments are more than the original total. Refund the client outside this invoice, or check the ledger for a payment or credit recorded twice.</span>
               <span className="sp" />
+              {balance.legacyPaidMarkOnly ? <Btn $sm disabled={disabled} onClick={() => setPaying(true)}>Edit paid mark</Btn> : null}
               <Btn $sm onClick={showLedger}>Review ledger</Btn>
             </Callout>
           ) : null}

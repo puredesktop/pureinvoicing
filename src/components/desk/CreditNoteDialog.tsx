@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { localToday } from '../../lib/invoices/defaults'
+import { calculateInvoice, currencyPrecision } from '../../lib/invoices/calculations'
+import { defaultPresentation, localToday } from '../../lib/invoices/defaults'
 import {
   calculateCreditNoteTotals,
   formatCreditNoteNumber,
@@ -50,6 +51,40 @@ export function CreditNoteDialog({
   const [reason, setReason] = useState('')
   const [lines, setLines] = useState<EditableCreditLine[]>(() => {
     if (originalLines.length > 0 && balance.creditedTotalMinor === 0n) {
+      // Preserve line discounts accurately: when a line had a discount, prefill from its exact rounded net amount.
+      const hasDiscount = originalLines.some(line => (line.discountPercent ?? 0) > 0)
+      if (hasDiscount) {
+        const calc = calculateInvoice({
+          sender: { name: 'S', address: 'A' },
+          recipient: { name: 'R', address: 'A' },
+          invoiceDate: localToday(),
+          dueDate: localToday(),
+          reference: '',
+          currency: balance.currency ?? 'USD',
+          lineItems: originalLines,
+          notes: '',
+          paymentInstructions: '',
+          presentation: defaultPresentation,
+        })
+        const precision = currencyPrecision(balance.currency)
+        return originalLines.map((line, idx) => {
+          const lineNet = calc.lines[idx]?.net
+          if ((line.discountPercent ?? 0) > 0 && lineNet !== null && lineNet !== undefined) {
+            return {
+              description: `${line.description} (${line.discountPercent}% disc. applied)`,
+              quantity: '1',
+              unitPrice: lineNet,
+              taxPercent: String(line.taxPercent ?? 0),
+            }
+          }
+          return {
+            description: line.description,
+            quantity: String(line.quantity ?? 1),
+            unitPrice: line.unitPrice !== null ? line.unitPrice.toFixed(precision) : '0',
+            taxPercent: String(line.taxPercent ?? 0),
+          }
+        })
+      }
       return originalLines.map(line => ({
         description: line.description,
         quantity: String(line.quantity ?? 1),

@@ -34,6 +34,7 @@ const paymentTarget = (row: ArchiveRow): PaymentTarget => ({
   dueDate: row.dueDate ?? undefined,
   marks: row.marks ?? undefined,
   legacyPaidMarkOnly: row.legacyPaidMarkOnly,
+  versionId: row.latestVersion ?? undefined,
 })
 
 /** The archive: places and money in the rail, the list in the middle, one primary action. */
@@ -147,8 +148,8 @@ export function ArchiveView({ product: p, setup: s, store, disabled }: { product
                             </>
                           ) : (
                             <>
-                              {row.mark === 'paid' ? (
-                                <button type="button" className="chip-button" title={`Paid ${row.marks?.paidAt ?? ''}${row.marks?.paidReference ? ` · ${row.marks.paidReference}` : ''}. Click to view or edit payment.`} disabled={disabled} onClick={event => { event.stopPropagation(); setPaying(paymentTarget(row)) }} style={{ border: 0, padding: 0, background: 'none', cursor: 'pointer', font: 'inherit' }}><StandingChip mark="paid" paidAt={row.marks?.paidAt} /></button>
+                              {row.mark === 'paid' || row.legacyPaidMarkOnly ? (
+                                <button type="button" className="chip-button" title={`Paid ${row.marks?.paidAt ?? ''}${row.marks?.paidReference ? ` · ${row.marks.paidReference}` : ''}. Click to view or edit payment.`} disabled={disabled} onClick={event => { event.stopPropagation(); setPaying(paymentTarget(row)) }} style={{ border: 0, padding: 0, background: 'none', cursor: 'pointer', font: 'inherit' }}><StandingChip mark={row.mark as InvoiceMark} daysOverdue={row.daysOverdue} paidAt={row.marks?.paidAt} sentAt={row.marks?.sentAt} /></button>
                               ) : (
                                 <StandingChip mark={row.mark as InvoiceMark} daysOverdue={row.daysOverdue} paidAt={row.marks?.paidAt} sentAt={row.marks?.sentAt} />
                               )}

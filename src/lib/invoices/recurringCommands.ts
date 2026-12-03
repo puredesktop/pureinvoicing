@@ -42,9 +42,20 @@ export function createRecurringCommands(repository: InvoiceRepository) {
       return { removedScheduleId: args.scheduleId, saveStatus: 'saved' as const }
     },
     async stageDueRecurringDrafts(options: Omit<StageDueDraftsOptions, 'idFactory'> = {}) {
+      let expectedRuns = options.expectedRuns
+      if (!expectedRuns && !options.catchUp) {
+        const snapshot = await repository.current()
+        const today = options.today ?? new Date().toISOString().slice(0, 10)
+        const targets = options.scheduleId
+          ? (snapshot.recurringSchedules?.[options.scheduleId] ? [snapshot.recurringSchedules[options.scheduleId]] : [])
+          : Object.values(snapshot.recurringSchedules ?? {})
+        expectedRuns = targets
+          .filter(s => s.status === 'active' && s.nextRunDate <= today)
+          .map(s => ({ scheduleId: s.id, runDate: s.nextRunDate }))
+      }
       let result: ReturnType<typeof stageDueDrafts> | undefined
       await repository.transact(store => {
-        result = stageDueDrafts(store, options)
+        result = stageDueDrafts(store, { ...options, ...(expectedRuns ? { expectedRuns } : {}) })
         return result.store
       })
       return {

@@ -1,6 +1,7 @@
 import { exportInvoiceBytes } from '../../bridge/platformBridge'
 import { importInvoiceAsset, readRetainedAsset } from './assets'
 import { newId } from './defaults'
+import { calculateInvoiceBalance, invoiceCreditNotes, type InvoiceBalance } from './ledger'
 import { templatePreviewContent } from './templatePreview'
 import { presentationDiagnostics } from './presentation'
 import { renderInvoice, requirePrintableInvoice } from './rendering'
@@ -43,7 +44,19 @@ export function createPresentationCommands(repository: InvoiceRepository) {
       const issued = draft ? draft.correctionOf ? getIssued(store, draft.correctionOf) : undefined : getIssued(store, (target as { invoiceId: string }).invoiceId)
       const number = issued ? issued.number : nextAvailableNumber(store.sequence)
       const label = issued ? issuedLabel(store, issued) : provisionalLabel(store, content.invoiceDate)
-      const result = await renderInvoice(repository, content, number, draft?.currencyReviewRequired, label)
+      let ledger: InvoiceBalance | undefined
+      if (draft?.correctionOf && issued) {
+        const credits = invoiceCreditNotes(store, issued.id)
+        if ((issued.payments?.length ?? 0) > 0 || credits.length > 0 || !!issued.marks?.paidAt) {
+          const projected = {
+            ...issued,
+            currentVersionId: '__projected__',
+            versions: [...issued.versions, { id: '__projected__', issuedAt: new Date().toISOString(), content }],
+          }
+          ledger = calculateInvoiceBalance(projected, credits)
+        }
+      }
+      const result = await renderInvoice(repository, content, number, draft?.currencyReviewRequired, label, ledger)
       if (args.pageNumbers?.some(n => !Number.isInteger(n) || n < 1 || n > result.pageCount)) throw new Error('Requested page does not exist.')
       return { ...result, pages: args.pageNumbers ? result.pages.filter(p => args.pageNumbers!.includes(p.pageNumber)) : result.pages,
         number, numberText: label, numberStatus: draft && !draft.correctionOf ? 'provisional' : 'permanent', draftRevision: draft?.revision,

@@ -377,11 +377,16 @@ export interface RecordPartialPaymentInput {
   method: PaymentMethod
   reference?: string
   note?: string
+  /** Optional concurrency guard: reject if the invoice's currency changed since the user opened the payment form. */
+  expectedCurrency?: string
+  /** Optional concurrency guard: reject if a newer correction version was published since the user opened the form. */
+  expectedVersionId?: string
 }
 
 /**
  * Record an immutable partial (or final) payment entry against an issued invoice.
- * Strictly guards against overpayment (`amount > balanceDue`) and future payment dates.
+ * Strictly guards against overpayment (`amount > balanceDue`), future payment dates (in local calendar),
+ * and stale currency/version races.
  */
 export function recordPartialPayment(
   store: InvoiceStore,
@@ -390,11 +395,18 @@ export function recordPartialPayment(
   id: string = newId(),
 ): { store: InvoiceStore; payment: PaymentEntry; balance: InvoiceBalance } {
   const invoice = getIssued(store, input.invoiceId)
+  if (input.expectedVersionId && invoice.currentVersionId !== input.expectedVersionId) {
+    throw new Error('A correction was published since you opened this dialog. Review the updated invoice before recording payment.')
+  }
   const existingCredits = invoiceCreditNotes(store, invoice.id)
   const before = calculateInvoiceBalance(invoice, existingCredits)
   if (!before.currency) throw new Error('Issued invoice has no currency.')
+  if (input.expectedCurrency && input.expectedCurrency !== before.currency) {
+    throw new Error(`Invoice currency changed from ${input.expectedCurrency} to ${before.currency}. Refresh and confirm the amount in ${before.currency}.`)
+  }
 
-  const today = now.slice(0, 10)
+  const parsedNow = new Date(now)
+  const today = Number.isNaN(parsedNow.getTime()) ? localToday() : localToday(parsedNow)
   const date = input.date ?? today
   if (!validDate(date)) throw new Error('Use a valid ISO date such as 2026-09-19.')
   if (date > today) throw new Error('A payment date cannot be in the future.')

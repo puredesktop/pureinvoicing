@@ -380,6 +380,7 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
       const overdue: Array<Record<string, unknown>> = []
       const open: Array<Record<string, unknown>> = []
       const paid: Array<Record<string, unknown>> = []
+      const credited: Array<Record<string, unknown>> = []
       const totalsByCurrency = new Map<
         string,
         { invoiced: string[]; collected: string[]; outstanding: string[]; overdue: string[] }
@@ -423,7 +424,8 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
           paidReference: inv.marks?.paidReference ?? null,
         }
         if (standing.mark === 'overdue') overdue.push(item)
-        else if (standing.mark === 'paid' || standing.mark === 'credited') paid.push(item)
+        else if (standing.mark === 'paid') paid.push(item)
+        else if (standing.mark === 'credited') credited.push(item)
         else open.push(item)
       }
 
@@ -503,12 +505,13 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
         overdue.length > 0 ||
         open.length > 0 ||
         paid.length > 0 ||
+        credited.length > 0 ||
         drafts.length > 0 ||
         proposals.length > 0
 
       return {
         summary: foundAny
-          ? `Client dossier for ${label}: ${overdue.length} overdue, ${open.length} open, ${paid.length} paid, ${drafts.length} drafts, ${agreements.length} agreements.`
+          ? `Client dossier for ${label}: ${overdue.length} overdue, ${open.length} open, ${paid.length} paid${credited.length ? `, ${credited.length} credited` : ''}, ${drafts.length} drafts, ${agreements.length} agreements.`
           : `No client or billing history found matching "${label}".`,
         mutated: false,
         data: {
@@ -519,6 +522,7 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
           totalsByCurrency: currencyTotals,
           overdue,
           open,
+          credited,
           drafts,
           recentPaid: paid.slice(0, invoiceLimit),
           paidTotal: paid.length,
@@ -615,11 +619,22 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
         const standing = invoiceStanding(inv, asOf, balance.ledgerStatus)
         const label = issuedLabel(store, inv)
 
-        if (balance.balanceDueMinor === 0n) {
-          if (balance.paidTotalMinor > 0n && balance.latestPaymentDate && balance.latestPaymentDate >= paidSince && balance.latestPaymentDate <= asOf) {
-            state.recentPaidAmounts.push(balance.paidTotal)
-            state.recentPaidCount += 1
+        // Count cash collections by each individual payment entry's date (independently of full settlement);
+        // fall back to marks.paidAt only for legacy paid-mark invoices without ledger payment entries.
+        if (balance.payments.length > 0) {
+          let countedForInvoice = false
+          for (const pmt of balance.payments) {
+            if (pmt.date >= paidSince && pmt.date <= asOf) {
+              state.recentPaidAmounts.push(pmt.amount)
+              if (!countedForInvoice) { state.recentPaidCount += 1; countedForInvoice = true }
+            }
           }
+        } else if (balance.legacyPaidMarkOnly && inv.marks?.paidAt && inv.marks.paidAt >= paidSince && inv.marks.paidAt <= asOf) {
+          state.recentPaidAmounts.push(balance.paidTotal)
+          state.recentPaidCount += 1
+        }
+
+        if (balance.balanceDueMinor === 0n) {
           if (balance.ledgerStatus === 'paid' && balance.latestPaymentDate && content.invoiceDate) {
             state.paidDays.push(daysBetween(content.invoiceDate, balance.latestPaymentDate))
           }

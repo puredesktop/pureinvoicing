@@ -1,7 +1,7 @@
 import { readRetainedAsset } from './assets'
 import { calculateInvoice } from './calculations'
 import { newId } from './defaults'
-import { invoiceCreditNotes } from './ledger'
+import { calculateInvoiceBalance, invoiceCreditNotes, serializeInvoiceBalance, type InvoiceBalance } from './ledger'
 import { renderInvoice } from './rendering'
 import type { InvoiceRepository } from './repository'
 import type { FinalizationAction, InvoiceStore, PublicationReceipt } from './types'
@@ -15,11 +15,21 @@ function proposal(store: InvoiceStore, draftId: string, action: FinalizationActi
   if (action.kind === 'publishCorrection' && !action.changeNote.trim()) throw new Error('A correction requires a change note.')
   const previous = draft.correctionOf ? getVersion(store, draft.correctionOf) : undefined
   if (previous && previous.id !== draft.source?.versionId) throw new Error('The current issued version changed. Start a fresh correction.')
+  let projectedLedger: InvoiceBalance | undefined
   if (draft.correctionOf && previous) {
     const targetInvoice = getIssued(store, draft.correctionOf)
-    const hasLedgerEntries = (targetInvoice.payments?.length ?? 0) > 0 || invoiceCreditNotes(store, draft.correctionOf).length > 0
-    if (hasLedgerEntries && draft.content.currency !== previous.content.currency) {
+    const credits = invoiceCreditNotes(store, draft.correctionOf)
+    const hasLedgerEntries = (targetInvoice.payments?.length ?? 0) > 0 || credits.length > 0 || !!targetInvoice.marks?.paidAt
+    if (((targetInvoice.payments?.length ?? 0) > 0 || credits.length > 0) && draft.content.currency !== previous.content.currency) {
       throw new Error('Cannot change currency on a correction once payments or credit notes have been recorded against this invoice.')
+    }
+    if (hasLedgerEntries) {
+      const projected = {
+        ...targetInvoice,
+        currentVersionId: '__projected__',
+        versions: [...targetInvoice.versions, { id: '__projected__', issuedAt: new Date().toISOString(), content: draft.content }],
+      }
+      projectedLedger = calculateInvoiceBalance(projected, credits)
     }
   }
   const number = draft.correctionOf ? getIssued(store, draft.correctionOf).number
@@ -29,9 +39,11 @@ function proposal(store: InvoiceStore, draftId: string, action: FinalizationActi
   const label = draft.correctionOf ? issuedLabel(store, getIssued(store, draft.correctionOf)) : formatInvoiceNumber(number, numberPattern(store), draft.content.invoiceDate)
   const calculation = calculateInvoice(draft.content, draft.currencyReviewRequired)
   const binding = JSON.stringify({ draft, action, number, label, calculation, business: store.business, template: store.template,
-    sequence: store.sequence, previous, historicalAsset: action.kind === 'registerHistorical' && action.originalPdfAssetId
+    sequence: store.sequence, previous,
+    ...(projectedLedger ? { projectedLedger: serializeInvoiceBalance(projectedLedger) } : {}),
+    historicalAsset: action.kind === 'registerHistorical' && action.originalPdfAssetId
       ? store.assets[action.originalPdfAssetId] : null })
-  return { draft, number, label, calculation, binding, previous }
+  return { draft, number, label, calculation, binding, previous, projectedLedger }
 }
 interface Confirmation {
   draftId: string; action: FinalizationAction; binding: string; expiresAt: number
@@ -51,7 +63,7 @@ export function createFinalizationCommands(repository: InvoiceRepository, export
       if (action.kind === 'registerHistorical' && action.originalPdfAssetId) {
         await dependencies.readRetainedAsset(store, action.originalPdfAssetId, 'pdf')
       }
-      const preview = await dependencies.renderInvoice(repository, approved.draft.content, approved.number, approved.draft.currencyReviewRequired, approved.label)
+      const preview = await dependencies.renderInvoice(repository, approved.draft.content, approved.number, approved.draft.currencyReviewRequired, approved.label, approved.projectedLedger)
       if (!preview.canFinalize || !preview.document?.pdfAssetId) return { ready: false as const, diagnostics: preview.diagnostics, preview }
       const latest = await repository.refresh()
       if (proposal(latest, args.draftId, action).binding !== approved.binding) throw new Error('Saved work or settings changed during preparation. Prepare again.')

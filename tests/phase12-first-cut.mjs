@@ -170,10 +170,19 @@ try {
   assert.equal(staged2.stagedDrafts[0].scheduledForDate, '2026-02-28')
   assert.equal(store.recurringSchedules['sched-monthly'].nextRunDate, '2026-03-31')
 
-  // Toggle pause / resume, partial update preserving concurrent nextRunDate, deleted schedule guard & restage guard
-  const patchedSched = updateRecurringSchedule(store, 'sched-monthly', { notes: 'Updated note only' }, '2026-03-01T00:00:00Z')
+  // Toggle pause / resume, partial update preserving concurrent nextRunDate, explicit clears, expectedRuns guard, deleted schedule guard & restage guard
+  const patchedSched = updateRecurringSchedule(store, 'sched-monthly', { notes: 'Updated note only', paymentLinkUrl: null }, '2026-03-01T00:00:00Z')
   assert.equal(patchedSched.schedule.nextRunDate, '2026-03-31', 'partial patch must preserve advanced nextRunDate')
+  assert.equal(patchedSched.schedule.paymentLinkUrl, undefined, 'explicit null must clear paymentLinkUrl')
   store = patchedSched.store
+
+  // Concurrency guard: expectedRuns skips a schedule whose nextRunDate already advanced in another copy
+  const staleRunAttempt = stageDueDrafts(store, {
+    today: '2026-04-01',
+    now: '2026-04-01T09:00:00Z',
+    expectedRuns: [{ scheduleId: 'sched-monthly', runDate: '2026-02-28' }],
+  })
+  assert.equal(staleRunAttempt.stagedDrafts.length, 0, 'expectedRuns must skip schedules already advanced by another copy')
 
   // Setting nextRunDate back to an already-staged date after its draft was removed must NOT restage duplicate
   const withoutDraft = { ...store, drafts: {} }
@@ -245,13 +254,27 @@ try {
   assert.equal(pmt1.balance.ledgerStatus, 'partially_paid')
   assert.deepEqual(store.invoices['inv-9'].versions, frozenVersions, 'partial payment must NEVER mutate issued invoice versions')
 
-  // Reject future payment date and overpayment guard
+  // Reject future payment date, stale currency/version, and overpayment guard
   assert.throws(() => recordPartialPayment(store, {
     invoiceId: 'inv-9',
     amount: '10.00',
     date: '2026-10-10',
     method: 'wire',
   }, '2026-10-06T12:00:00Z'), /future/i)
+  assert.throws(() => recordPartialPayment(store, {
+    invoiceId: 'inv-9',
+    amount: '10.00',
+    date: '2026-10-06',
+    method: 'wire',
+    expectedCurrency: 'USD',
+  }, '2026-10-06T12:00:00Z'), /currency changed/i)
+  assert.throws(() => recordPartialPayment(store, {
+    invoiceId: 'inv-9',
+    amount: '10.00',
+    date: '2026-10-06',
+    method: 'wire',
+    expectedVersionId: 'stale-version',
+  }, '2026-10-06T12:00:00Z'), /correction was published/i)
   assert.throws(() => recordPartialPayment(store, {
     invoiceId: 'inv-9',
     amount: '834.47',

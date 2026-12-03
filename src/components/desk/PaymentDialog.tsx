@@ -22,6 +22,8 @@ export interface PaymentTarget {
   marks?: InvoiceMarks
   /** True when the invoice was settled via legacy mark-paid only (allows editing/clearing the mark). */
   legacyPaidMarkOnly?: boolean
+  /** Current version ID reviewed in the UI; verified on commit to guard against concurrent corrections. */
+  versionId?: string
 }
 
 /**
@@ -95,6 +97,8 @@ export function PaymentDialog({ target, disabled, onSave, onRecordPayment, onClo
         method,
         reference: reference.trim() || undefined,
         note: note.trim() || undefined,
+        expectedCurrency: target.currency,
+        expectedVersionId: target.versionId,
       })
       onClose()
       return

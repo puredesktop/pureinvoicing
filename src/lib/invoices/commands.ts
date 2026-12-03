@@ -3,7 +3,7 @@ import { InvoiceRepository } from './repository'
 import { invoiceDetails, searchClients, searchInvoices, workspaceState } from './queries'
 import * as updates from './updates'
 import { applyMark, invoiceStanding, type MarkRequest } from './lifecycle'
-import { calculateInvoiceBalance, invoiceCreditNotes } from './ledger'
+import { calculateInvoiceBalance, invoiceCreditNotes, recordPartialPayment } from './ledger'
 import { localToday } from './defaults'
 import { addInvoiceNote, linkDocument, unlinkDocument, updateInvoiceNote, type DocumentOwner } from './annotations'
 import type { LinkedDocument } from './types'
@@ -85,10 +85,25 @@ export function createInvoiceCommands(repository: InvoiceRepository) {
       const store = await repository.transact(s => {
         const current = Object.hasOwn(s.invoices, args.invoiceId) ? s.invoices[args.invoiceId] : undefined
         if (current) {
+          const credits = invoiceCreditNotes(s, current.id)
+          const balance = calculateInvoiceBalance(current, credits)
           const hasLedgerPayments = (current.payments?.length ?? 0) > 0
-          const hasCreditNotes = invoiceCreditNotes(s, current.id).length > 0
+          const hasCreditNotes = credits.length > 0
           if (args.mark.kind === 'paid' && (hasLedgerPayments || hasCreditNotes)) {
-            throw new Error('This invoice has partial payments or credit notes. Use recordPartialPayment to settle the remaining balance instead of setting a legacy paid mark.')
+            // Allow editing an existing legacy paid mark (e.g. after a credit note) without bypassing the ledger for new marks.
+            if (balance.legacyPaidMarkOnly) return applyMark(s, args.invoiceId, args.mark)
+            // Route confirmed settlement through the immutable payment ledger so agent tools and UI stay unified.
+            if (balance.balanceDueMinor === 0n) {
+              throw new Error('This invoice has no remaining balance due to settle.')
+            }
+            return recordPartialPayment(s, {
+              invoiceId: current.id,
+              amount: balance.balanceDue,
+              date: args.mark.at,
+              method: 'other',
+              reference: args.mark.reference,
+              note: args.mark.note,
+            }).store
           }
           if (args.mark.kind === 'clear' && args.mark.which === 'paid' && hasLedgerPayments) {
             throw new Error('Cannot clear paid status on an invoice settled with immutable payment ledger entries.')
