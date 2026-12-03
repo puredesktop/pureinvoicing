@@ -91,6 +91,17 @@ export const Tabs = styled.div`
   gap: 2px;
   /* Narrow: the places scroll inside their own strip instead of pushing the bar wider than the window. */
   ${NARROW} { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  /* Narrow, standalone bar (wordmark first): the places take their own full-width second line, never clipped between wordmark and save state. */
+  ${NARROW} { ${Wordmark} ~ [data-desk-tools] > & { flex: 1 0 100%; order: 3; } }
+`
+/** The desk bar's tools row. Narrow + standalone: its children join the bar's own wrapping row so the places can drop to a full line. */
+export const HeaderRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  ${NARROW} { ${Wordmark} ~ & { display: contents; } }
 `
 /* One weight in every state: choosing a place changes colour and fill, never the width, so its neighbours never move. */
 export const Tab = styled.button<{ $on?: boolean }>`

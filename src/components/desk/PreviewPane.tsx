@@ -54,6 +54,15 @@ export interface PreviewPaneProps {
 }
 
 /**
+ * Screen-only paper for the live HTML preview: margins like a printed page,
+ * and the running header/footer hidden (they belong in @page margin boxes, not the body).
+ */
+const PREVIEW_PAPER_STYLE = '<style>body { padding: 28px 32px; } .identity, .footer { display: none; }</style>'
+function withPreviewPaper(html: string): string {
+  return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${PREVIEW_PAPER_STYLE}</head>`) : PREVIEW_PAPER_STYLE + html
+}
+
+/**
  * The pages as they will print: a pager, a zoom, and every problem as a
  * callout with the fix beside it. Never a stale image behind a refresh button.
  */
@@ -101,7 +110,7 @@ export function PreviewPane({ pages, diagnostics = [], rendering, caption, quick
             <iframe
               title="Invoice document preview"
               sandbox=""
-              srcDoc={fallbackHtml}
+              srcDoc={withPreviewPaper(fallbackHtml)}
               style={{ height: 920 }}
             />
           </Paper>
