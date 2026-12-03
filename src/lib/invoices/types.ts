@@ -18,7 +18,18 @@ export interface LinkedDocument {
 }
 /** A working note on an issued invoice, such as a follow-up to do; ticked off when done. */
 export interface InvoiceNote { id: string; text: string; at: string; doneAt?: string }
-export interface Business extends Party { defaultPaymentInstructions: string; defaultTermsDays?: number }
+export interface Business extends Party {
+  defaultPaymentInstructions: string
+  defaultTermsDays?: number
+  /** Default SEPA IBAN for EPC069-12 EUR payment QR codes. */
+  sepaIban?: string
+  /** Optional SEPA BIC/SWIFT code (8 or 11 characters). */
+  sepaBic?: string
+  /** Optional SEPA beneficiary name (defaults to business name). */
+  sepaBeneficiary?: string
+  /** Optional validated https:// payment link (e.g. Stripe Payment Link). */
+  defaultPaymentLinkUrl?: string
+}
 export interface Client {
   id: string
   name: string
@@ -74,6 +85,14 @@ export interface InvoiceContent {
   lineItems: LineItem[]
   notes: string
   paymentInstructions: string
+  /** Optional per-invoice SEPA IBAN for EPC069-12 EUR payment QR codes. */
+  sepaIban?: string
+  /** Optional per-invoice SEPA BIC/SWIFT code. */
+  sepaBic?: string
+  /** Optional per-invoice SEPA beneficiary name (defaults to sender.name). */
+  sepaBeneficiary?: string
+  /** Optional validated https:// hosted payment link (e.g. Stripe). */
+  paymentLinkUrl?: string
   presentation: Presentation
 }
 export type ContentPatch = Partial<Omit<InvoiceContent, 'sender' | 'recipient' | 'clientId' | 'presentation'>> & {
@@ -91,6 +110,10 @@ export interface Draft {
   currencyReviewRequired: boolean
   /** The accepted proposal version this draft was made from. */
   proposalSource?: { proposalId: string; versionId: string }
+  /** The recurring schedule that staged this human-reviewed draft (never auto-sent). */
+  sourceScheduleId?: string
+  /** The scheduled billing date (YYYY-MM-DD) this recurring draft covers. */
+  scheduledForDate?: string
 }
 export interface IssuedVersion {
   id: string
@@ -101,10 +124,84 @@ export interface IssuedVersion {
   numberText?: string
   pdf?: { assetId: string; fileName: string; provenance: 'app-produced' }
 }
+export type PaymentMethod = 'sepa' | 'stripe' | 'wire' | 'card' | 'ach' | 'cash' | 'other'
+/** A single immutable partial or full payment entry recorded against an issued invoice. */
+export interface PaymentEntry {
+  id: string
+  invoiceId: string
+  /** ISO date YYYY-MM-DD the funds arrived. */
+  date: string
+  /** Exact positive decimal string in the invoice's currency precision. */
+  amount: string
+  method: PaymentMethod
+  reference?: string
+  note?: string
+  recordedAt: string
+}
+export interface CreditNoteLineItem {
+  description: string
+  quantity: number
+  unitPrice: number
+  taxPercent?: number
+}
+/** An audit-safe, immutable Credit Note linked to an issued invoice (sequential CN-... numbering). */
+export interface CreditNote {
+  id: string
+  number: number
+  /** Frozen sequential credit note label, e.g. CN-2026-001. */
+  numberText: string
+  originalInvoiceId: string
+  /** The exact issued invoice version this credit note was issued against. */
+  originalVersionId?: string
+  originalInvoiceNumberText: string
+  /** Frozen party snapshots at credit note issuance so later corrections never alter this document. */
+  sender?: Party
+  recipient?: Party
+  issuedAt: string
+  issueDate: string
+  currency: string
+  reason: string
+  lineItems: CreditNoteLineItem[]
+  subtotal: string
+  tax: string
+  total: string
+  immutable: true
+}
+export interface CreditNoteSequence {
+  nextNumber: number
+  reservedNumbers: number[]
+}
+export type InvoiceLedgerStatus = 'issued' | 'partially_paid' | 'paid' | 'credited' | 'overpaid_guard'
+export type RecurringCadence = 'monthly' | 'quarterly' | 'annual'
+export type RecurringScheduleStatus = 'active' | 'paused'
+/** A recurring invoice schedule that stages human-reviewed Draft Invoices only — never auto-issued or auto-sent. */
+export interface RecurringSchedule {
+  id: string
+  title: string
+  clientId?: string
+  recipient: Party
+  currency: string
+  lineItems: LineItem[]
+  cadence: RecurringCadence
+  startDate: string
+  nextRunDate: string
+  termsDays: number | null
+  notes: string
+  paymentInstructions?: string
+  paymentLinkUrl?: string
+  status: RecurringScheduleStatus
+  stagedDraftIds: string[]
+  /** Persisted billing dates (YYYY-MM-DD) already staged by this schedule, independent of draft lifecycle. */
+  stagedRunDates?: string[]
+  lastStagedAt?: string
+  lastRunDate?: string
+  createdAt: string
+  updatedAt: string
+}
 export interface HistoryEntry {
   id: string
   at: string
-  kind: 'issued' | 'corrected' | 'reissued' | 'historical' | 'referenceChanged' | 'sent' | 'paid' | 'unmarked'
+  kind: 'issued' | 'corrected' | 'reissued' | 'historical' | 'referenceChanged' | 'sent' | 'paid' | 'unmarked' | 'partialPayment' | 'credited'
   versionId?: string
   note?: string
 }
@@ -116,6 +213,8 @@ export interface IssuedInvoice {
   /** The label the client saw, frozen at issue (the number through the pattern of the day). */
   numberText?: string
   marks?: InvoiceMarks
+  /** Append-only ledger of recorded partial/full payments against this issued invoice. */
+  payments?: PaymentEntry[]
   historical: boolean
   createdAt: string
   updatedAt: string
@@ -358,19 +457,25 @@ export interface InvoiceStore {
   library?: Record<string, LibraryDocument>
   /** Offers made in answer to enquiries; kept apart from invoices until one is explicitly converted. */
   proposals?: Record<string, Proposal>
+  /** Immutable Credit Notes referencing issued invoices (sequential CN-... numbering). */
+  creditNotes?: Record<string, CreditNote>
+  /** Monotonic counter for sequential Credit Note numbering. */
+  creditNoteSequence?: CreditNoteSequence
+  /** Recurring billing schedules that stage human-reviewed drafts only (never auto-sent). */
+  recurringSchedules?: Record<string, RecurringSchedule>
   /** Superseded by templates; kept so older workspaces still load. */
   agreementTemplates?: Partial<Record<AgreementKind, { heading: string; body: string }[]>>
 }
 export interface Diagnostic { field: string; message: string }
 export interface ArchiveQuery {
-  query?: string; status?: 'all' | 'draft' | 'issued' | 'open' | 'sent' | 'overdue' | 'paid'; clientId?: string; historicalOnly?: boolean
+  query?: string; status?: 'all' | 'draft' | 'issued' | 'open' | 'sent' | 'overdue' | 'partially_paid' | 'paid' | 'credited'; clientId?: string; historicalOnly?: boolean
   sortBy?: 'updatedAt' | 'invoiceDate' | 'number' | 'client'
   sortDirection?: 'ascending' | 'descending'; cursor?: string; limit?: number
 }
 export interface ClientQuery { query?: string; clientId?: string; cursor?: string; limit?: number }
 export type DefaultSource = 'businessIdentity' | 'paymentInstructions' | 'template' | 'client'
 export interface NavigationPreferences {
-  destination: 'invoices' | 'proposals' | 'agreements' | 'clients' | 'contractors' | 'library' | 'business'
+  destination: 'invoices' | 'recurring' | 'proposals' | 'agreements' | 'clients' | 'contractors' | 'library' | 'business'
   archive: ArchiveQuery
   selectedInvoiceId: string | null
   selectedClientId?: string | null
@@ -378,5 +483,6 @@ export interface NavigationPreferences {
   selectedLibraryId?: string | null
   selectedContractorId?: string | null
   selectedProposalId?: string | null
+  selectedScheduleId?: string | null
   scrollTop: number
 }

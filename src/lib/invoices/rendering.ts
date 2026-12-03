@@ -2,6 +2,7 @@ import { captureInvoicePage, prepareInvoicePages, printInvoiceDocument, readPlat
 import { ASSET_LIMIT, pdfPages, readRetainedAsset, retainBytes } from './assets'
 import { documentIdForVersion } from './versionDocuments'
 import { calculateInvoice } from './calculations'
+import type { InvoiceBalance } from './ledger'
 import { fontDiagnostics, invoiceHtml, presentationDiagnostics } from './presentation'
 import type { InvoiceRepository } from './repository'
 import type { Diagnostic, InvoiceContent, RetainedDocument } from './types'
@@ -23,7 +24,7 @@ export function missingPrintedText(actual: string, expected: string): string {
   return missing
 }
 export const containsPrintedText = (actual: string, expected: string) => !missingPrintedText(actual, expected)
-export async function renderInvoice(repository: InvoiceRepository, content: InvoiceContent, number: number, currencyReviewRequired = false, label: string = String(number)) {
+export async function renderInvoice(repository: InvoiceRepository, content: InvoiceContent, number: number, currencyReviewRequired = false, label: string = String(number), ledger?: InvoiceBalance) {
   let store = await repository.current()
   if (repository.getSnapshot().status !== 'saved') throw new Error('Save or resolve pending edits before preparing a retained preview.')
   const calculation = calculateInvoice(content, currencyReviewRequired)
@@ -32,7 +33,7 @@ export async function renderInvoice(repository: InvoiceRepository, content: Invo
   let document: RetainedDocument | undefined
   let logoDataUrl: string | undefined
   try {
-    const id = await documentIdForVersion(store, content, number, label)
+    const id = await documentIdForVersion(store, content, number, label, ledger)
     document = store.documents?.[id]
     if (!document && content.presentation.logoAssetId) {
       const logo = await readRetainedAsset(store, content.presentation.logoAssetId, 'logo')
@@ -40,7 +41,7 @@ export async function renderInvoice(repository: InvoiceRepository, content: Invo
     }
     if (presentationDiagnostics(content.presentation).length) return { pages, pageCount: 0, diagnostics, calculation, canFinalize: false, document }
     if (!document) {
-      const htmlBytes = new TextEncoder().encode(invoiceHtml(content, label, logoDataUrl))
+      const htmlBytes = new TextEncoder().encode(invoiceHtml(content, label, logoDataUrl, ledger))
       // Retain the complete self-contained source, including exact font and logo bytes.
       let binary = ''
       for (const byte of htmlBytes) binary += String.fromCharCode(byte)

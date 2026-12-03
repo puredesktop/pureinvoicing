@@ -3,10 +3,13 @@ import { useState } from 'react'
 import type { BusinessSetup } from '../../hooks/useBusinessSetup'
 import type { InvoiceProduct } from '../../hooks/useInvoiceProduct'
 import { TERMS_PRESETS } from '../../lib/invoices/lifecycle'
+import { validateBic, validateIban } from '../../lib/invoices/epcSepa'
+import { validatePaymentLinkUrl } from '../../lib/invoices/paymentLinks'
 import type { InvoiceStore } from '../../lib/invoices/types'
 import { AppearanceControls } from './AppearanceControls'
 import { PreviewPane } from './PreviewPane'
 import { ImportSheet } from './ImportSheet'
+import { PaymentLinkFix } from './PaymentLinkFix'
 import { Icon } from './bits'
 import { agentRefs } from '../../lib/agentRefs'
 import { Desk, Area, Btn, Callout, Chip, Field, Grid, Hint, Input, Mono, Row, Sec, SecHead, Select, Switch } from './deskStyles'
@@ -56,8 +59,74 @@ export function BusinessView({ setup: s, product: p, store, disabled }: { setup:
           )}
         </Sec>
         <Sec id="business-payment">
-          <SecHead><h3>Payment details</h3><Chip $tone={s.business.defaultPaymentInstructions.trim() ? 'ok' : 'neutral'}>{s.business.defaultPaymentInstructions.trim() ? 'On every new invoice' : 'Not set'}</Chip><span className="sp" /><Btn $acc $sm disabled={disabled || !s.dirtyBusiness} onClick={s.saveBusiness}>Save</Btn></SecHead>
-          <Field><span>Printed under the totals</span><Area value={s.business.defaultPaymentInstructions} placeholder={'Bank, account name and number, reference to quote, a thank-you'} onChange={event => s.editBusiness({ defaultPaymentInstructions: event.target.value })} /></Field>
+          {(() => {
+            const ibanText = s.business.sepaIban ?? ''
+            const ibanCheck = ibanText.trim() ? validateIban(ibanText) : null
+            const bicCheck = validateBic(s.business.sepaBic)
+            const linkCheck = validatePaymentLinkUrl(s.business.defaultPaymentLinkUrl)
+            const hasInvalidPayment = (!!ibanCheck && !ibanCheck.valid) || !bicCheck.valid || !linkCheck.valid
+            return (
+              <>
+                <SecHead>
+                  <h3>Payment details</h3>
+                  <Chip $tone={hasInvalidPayment ? 'bad' : s.business.defaultPaymentInstructions.trim() || ibanCheck?.valid || linkCheck.url ? 'ok' : 'neutral'}>
+                    {hasInvalidPayment ? 'Needs fix' : s.business.defaultPaymentInstructions.trim() || ibanCheck?.valid || linkCheck.url ? 'On every new invoice' : 'Not set'}
+                  </Chip>
+                  <span className="sp" />
+                  <Btn $acc $sm disabled={disabled || !s.dirtyBusiness || hasInvalidPayment} onClick={s.saveBusiness}>Save</Btn>
+                </SecHead>
+                <Field><span>Printed under the totals</span><Area value={s.business.defaultPaymentInstructions} placeholder={'Bank, account name and number, reference to quote, a thank-you'} onChange={event => s.editBusiness({ defaultPaymentInstructions: event.target.value })} /></Field>
+                <Grid $cols="1.3fr 1fr 1fr">
+                  <Field>
+                    <span>SEPA IBAN (EPC069-12 EUR QR)</span>
+                    <Input
+                      value={ibanText}
+                      aria-invalid={!!ibanCheck && !ibanCheck.valid}
+                      placeholder="DE89 3704 0044 0532 0130 00"
+                      onChange={event => s.editBusiness({ sepaIban: event.target.value })}
+                    />
+                    {ibanCheck ? (ibanCheck.valid
+                      ? <Hint>Valid IBAN · <Mono>{ibanCheck.formatted}</Mono></Hint>
+                      : <><Hint $err>{ibanCheck.error} {ibanCheck.fixHint}</Hint><div><Btn type="button" $sm $quiet disabled={disabled} onClick={() => s.editBusiness({ sepaIban: '' })}>Clear IBAN</Btn></div></>)
+                      : <Hint>Optional. Adds a SEPA QR to EUR invoices.</Hint>}
+                  </Field>
+                  <Field>
+                    <span>SEPA BIC (optional)</span>
+                    <Input
+                      value={s.business.sepaBic ?? ''}
+                      aria-invalid={!bicCheck.valid}
+                      placeholder="COBADEFFXXX"
+                      onChange={event => s.editBusiness({ sepaBic: event.target.value })}
+                    />
+                    {!bicCheck.valid
+                      ? <><Hint $err>{bicCheck.error} {bicCheck.fixHint}</Hint><div><Btn type="button" $sm $quiet disabled={disabled} onClick={() => s.editBusiness({ sepaBic: '' })}>Clear BIC</Btn></div></>
+                      : <Hint>8 or 11 characters; optional within the EEA.</Hint>}
+                  </Field>
+                  <Field>
+                    <span>SEPA beneficiary name</span>
+                    <Input
+                      value={s.business.sepaBeneficiary ?? ''}
+                      placeholder={s.business.name || 'Defaults to business name'}
+                      onChange={event => s.editBusiness({ sepaBeneficiary: event.target.value })}
+                    />
+                    <Hint>Defaults to your Business name.</Hint>
+                  </Field>
+                </Grid>
+                <Field>
+                  <span>Default Stripe / Hosted Payment Link (https://)</span>
+                  <Input
+                    value={s.business.defaultPaymentLinkUrl ?? ''}
+                    aria-invalid={!linkCheck.valid}
+                    placeholder="https://buy.stripe.com/..."
+                    onChange={event => s.editBusiness({ defaultPaymentLinkUrl: event.target.value })}
+                  />
+                  {!linkCheck.valid
+                    ? <PaymentLinkFix value={s.business.defaultPaymentLinkUrl} check={linkCheck} disabled={disabled} onChange={next => s.editBusiness({ defaultPaymentLinkUrl: next })} />
+                    : linkCheck.url ? <Hint>{linkCheck.provider === 'stripe' ? 'Stripe link' : 'Secure link'} — new invoices print a “{linkCheck.label}” button with a QR code.</Hint> : <Hint>Optional. New invoices print it as a “Pay Online” button; only https:// links are accepted.</Hint>}
+                </Field>
+              </>
+            )
+          })()}
         </Sec>
         <Sec id="business-terms">
           <SecHead><h3>Terms</h3><span className="sp" /><Btn $acc $sm disabled={disabled || !s.dirtyBusiness} onClick={s.saveBusiness}>Save</Btn></SecHead>

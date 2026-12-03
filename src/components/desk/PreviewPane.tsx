@@ -8,11 +8,22 @@ import { Btn, Callout, Kicker, Meta, Paper, Seg, SegBtn } from './deskStyles'
 const Stage = styled.div`
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
+  max-width: 100%;
   overflow: auto;
   display: flex;
-  justify-content: center;
   align-items: flex-start;
   padding: 6px 4px 12px;
+  /* Centred by margin, not justify-content: a zoomed page wider than the stage still scrolls to its left edge. */
+  > * { margin-inline: auto; }
+`
+const Bar = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 30px;
+  min-width: 0;
 `
 const Waiting = styled.div`
   flex: 1 1 auto;
@@ -38,13 +49,24 @@ export interface PreviewPaneProps {
   onOpenAppearance?: () => void
   onRefresh?: () => void
   emptyText?: string
+  /** Offline/standalone live HTML fallback when the desktop shell PDF renderer is unavailable. */
+  fallbackHtml?: string | null
+}
+
+/**
+ * Screen-only paper for the live HTML preview: margins like a printed page,
+ * and the running header/footer hidden (they belong in @page margin boxes, not the body).
+ */
+const PREVIEW_PAPER_STYLE = '<style>body { padding: 28px 32px; } .identity, .footer { display: none; }</style>'
+function withPreviewPaper(html: string): string {
+  return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${PREVIEW_PAPER_STYLE}</head>`) : PREVIEW_PAPER_STYLE + html
 }
 
 /**
  * The pages as they will print: a pager, a zoom, and every problem as a
  * callout with the fix beside it. Never a stale image behind a refresh button.
  */
-export function PreviewPane({ pages, diagnostics = [], rendering, caption, quickFix, onOpenAppearance, onRefresh, emptyText }: PreviewPaneProps): React.ReactElement {
+export function PreviewPane({ pages, diagnostics = [], rendering, caption, quickFix, onOpenAppearance, onRefresh, emptyText, fallbackHtml }: PreviewPaneProps): React.ReactElement {
   const [index, setIndex] = useState(0)
   const [zoom, setZoom] = useState<'fit' | 100 | 150>('fit')
   const count = pages?.length ?? 0
@@ -55,14 +77,14 @@ export function PreviewPane({ pages, diagnostics = [], rendering, caption, quick
   const unique = problems.filter(problem => { const key = `${problem.field}:${problem.message}`; if (seen.has(key)) return false; seen.add(key); return true })
   return (
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 30 }}>
+      <Bar>
         <Kicker>Pages</Kicker>
         {count > 1 ? <Seg>{pages!.map((candidate, i) => <SegBtn key={candidate.pageNumber} $on={i === index} onClick={() => setIndex(i)} aria-label={`Page ${candidate.pageNumber}`}>{candidate.pageNumber}</SegBtn>)}</Seg> : null}
         <Meta>{rendering ? 'Rendering…' : count ? `${count} page${count === 1 ? '' : 's'}${caption ? ` · ${caption}` : ''}` : caption ?? ''}</Meta>
         <span style={{ flex: 1 }} />
         {onRefresh ? <Btn $quiet $sm onClick={onRefresh} disabled={rendering}>Render again</Btn> : null}
         <Seg><SegBtn $on={zoom === 'fit'} onClick={() => setZoom('fit')}>Fit</SegBtn><SegBtn $on={zoom === 100} onClick={() => setZoom(100)}>100%</SegBtn><SegBtn $on={zoom === 150} onClick={() => setZoom(150)}>150%</SegBtn></Seg>
-      </div>
+      </Bar>
       {unique.map((problem, i) => {
         const fix = quickFix?.(problem)
         const presentation = problem.field.startsWith('presentation.')
@@ -80,6 +102,17 @@ export function PreviewPane({ pages, diagnostics = [], rendering, caption, quick
         <Stage tabIndex={0} aria-label={`Page ${page.pageNumber} of ${count}`}>
           <Paper style={{ width: zoom === 'fit' ? '100%' : zoom === 100 ? 794 : 1191, maxWidth: zoom === 'fit' ? 640 : 'none' }}>
             <img src={page.imageDataUrl} alt={`Invoice page ${page.pageNumber}`} />
+          </Paper>
+        </Stage>
+      ) : fallbackHtml ? (
+        <Stage tabIndex={0} aria-label="Live HTML invoice preview">
+          <Paper style={{ width: zoom === 'fit' ? '100%' : zoom === 100 ? 794 : 1191, maxWidth: zoom === 'fit' ? 700 : 'none', minHeight: 820 }}>
+            <iframe
+              title="Invoice document preview"
+              sandbox=""
+              srcDoc={withPreviewPaper(fallbackHtml)}
+              style={{ height: 920 }}
+            />
           </Paper>
         </Stage>
       ) : (

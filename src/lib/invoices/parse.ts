@@ -8,7 +8,8 @@ function text(v: unknown, path: string) { requireValue(typeof v === 'string', pa
 function party(v: unknown, path: string) {
   requireValue(object(v), path); text(v.name, `${path}.name`); text(v.address, `${path}.address`)
   for (const [key, value] of Object.entries(v)) {
-    if (key === 'defaultTermsDays') { requireValue(value === undefined || (Number.isInteger(value) && (value as number) >= 0), `${path}.${key}`); continue }
+    if (value === undefined) continue
+    if (key === 'defaultTermsDays') { requireValue(Number.isInteger(value) && (value as number) >= 0, `${path}.${key}`); continue }
     text(value, `${path}.${key}`)
   }
 }
@@ -28,6 +29,7 @@ function content(v: unknown, path: string) {
   presentation(v.presentation, `${path}.presentation`)
   for (const key of ['invoiceDate', 'dueDate', 'currency']) requireValue(v[key] === null || typeof v[key] === 'string', `${path}.${key}`)
   for (const key of ['reference', 'notes', 'paymentInstructions']) text(v[key], `${path}.${key}`)
+  for (const key of ['sepaIban', 'sepaBic', 'sepaBeneficiary', 'paymentLinkUrl']) optionalText(v[key], `${path}.${key}`)
   requireValue(v.termsDays === undefined || v.termsDays === null || (Number.isInteger(v.termsDays) && (v.termsDays as number) >= 0), `${path}.termsDays`)
   requireValue(v.clientId === undefined || typeof v.clientId === 'string', path)
   requireValue(Array.isArray(v.lineItems), path)
@@ -59,6 +61,8 @@ export function parseStore(value: unknown): InvoiceStore {
     requireValue(object(draft) && draft.id === id && Number.isSafeInteger(draft.revision) && (draft.revision as number) >= 1 && typeof draft.currencyReviewRequired === 'boolean', `drafts.${id}`)
     text(draft.createdAt, 'draft.createdAt'); text(draft.updatedAt, 'draft.updatedAt'); content(draft.content, `drafts.${id}.content`)
     requireValue(draft.correctionOf === undefined || (typeof draft.correctionOf === 'string' && object(value.invoices) && !!value.invoices[draft.correctionOf]), 'draft.correctionOf')
+    optionalText(draft.sourceScheduleId, `drafts.${id}.sourceScheduleId`)
+    optionalText(draft.scheduledForDate, `drafts.${id}.scheduledForDate`)
   }
   requireValue(object(value.sequence) && (value.sequence.format === undefined || (object(value.sequence.format) && typeof value.sequence.format.pattern === 'string')), 'sequence.format')
   requireValue(object(value.sequence) && typeof value.sequence.verified === 'boolean' && Number.isSafeInteger(value.sequence.nextNumber) && (value.sequence.nextNumber as number) >= 1, 'sequence')
@@ -100,6 +104,17 @@ export function parseStore(value: unknown): InvoiceStore {
       requireValue(object(invoice.marks), `invoices.${id}.marks`)
       for (const field of ['sentAt', 'sentTo', 'paidAt', 'paidReference', 'paidNote']) if (invoice.marks[field] !== undefined) text(invoice.marks[field], `invoices.${id}.marks.${field}`)
     }
+    if (invoice.payments !== undefined) {
+      requireValue(Array.isArray(invoice.payments), `invoices.${id}.payments`)
+      const paymentIds = new Set<string>()
+      for (const p of invoice.payments as unknown[]) {
+        requireValue(object(p) && typeof p.id === 'string' && !paymentIds.has(p.id) && p.invoiceId === id, `invoices.${id}.payments`)
+        paymentIds.add(p.id as string)
+        text(p.date, `invoices.${id}.payments.date`); text(p.amount, `invoices.${id}.payments.amount`); text(p.recordedAt, `invoices.${id}.payments.recordedAt`)
+        requireValue(['sepa', 'stripe', 'wire', 'card', 'ach', 'cash', 'other'].includes(String(p.method)), `invoices.${id}.payments.method`)
+        optionalText(p.reference, `invoices.${id}.payments.reference`); optionalText(p.note, `invoices.${id}.payments.note`)
+      }
+    }
     linkedDocuments(invoice.documents, `invoices.${id}.documents`)
     if (invoice.notes !== undefined) {
       requireValue(Array.isArray(invoice.notes), `invoices.${id}.notes`)
@@ -133,6 +148,7 @@ export function parseStore(value: unknown): InvoiceStore {
   agreementsAndContractors(value)
   library(value)
   proposals(value)
+  creditNotesAndRecurring(value)
   return structuredClone(value) as unknown as InvoiceStore
 }
 const safeKey = (id: string) => !['__proto__', 'constructor', 'prototype'].includes(id)
@@ -267,6 +283,63 @@ function agreementsAndContractors(value: Record<string, unknown>): void {
     }
   }
 }
+function creditNotesAndRecurring(value: Record<string, unknown>): void {
+  if (value.creditNoteSequence !== undefined) {
+    const seq = value.creditNoteSequence
+    requireValue(object(seq) && Number.isSafeInteger(seq.nextNumber) && (seq.nextNumber as number) >= 1, 'creditNoteSequence')
+    requireValue(Array.isArray(seq.reservedNumbers) && seq.reservedNumbers.every(n => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) < (seq.nextNumber as number)), 'creditNoteSequence.reservedNumbers')
+    requireValue(new Set(seq.reservedNumbers).size === seq.reservedNumbers.length, 'creditNoteSequence.reservedNumbers')
+  }
+  if (value.creditNotes !== undefined) {
+    requireValue(object(value.creditNotes), 'creditNotes')
+    const cnNumbers = new Set<number>()
+    for (const [id, cn] of Object.entries(value.creditNotes)) {
+      const path = `creditNotes.${id}`
+      requireValue(safeKey(id) && object(cn) && cn.id === id && Number.isSafeInteger(cn.number) && (cn.number as number) >= 1 && !cnNumbers.has(cn.number as number), path)
+      cnNumbers.add(cn.number as number)
+      for (const field of ['numberText', 'originalInvoiceId', 'originalInvoiceNumberText', 'issuedAt', 'issueDate', 'currency', 'reason', 'subtotal', 'tax', 'total']) {
+        text(cn[field], `${path}.${field}`)
+      }
+      optionalText(cn.originalVersionId, `${path}.originalVersionId`)
+      if (cn.sender !== undefined) party(cn.sender, `${path}.sender`)
+      if (cn.recipient !== undefined) party(cn.recipient, `${path}.recipient`)
+      requireValue(cn.immutable === true, `${path}.immutable`)
+      requireValue(object(value.invoices) && Object.hasOwn(value.invoices, String(cn.originalInvoiceId)), `${path}.originalInvoiceId`)
+      requireValue(Array.isArray(cn.lineItems) && cn.lineItems.length > 0, `${path}.lineItems`)
+      for (const item of cn.lineItems as unknown[]) {
+        requireValue(object(item) && finite(item.quantity) && (item.quantity as number) > 0 && finite(item.unitPrice) && (item.unitPrice as number) >= 0, `${path}.lineItems`)
+        text(item.description, `${path}.lineItems.description`)
+        requireValue(item.taxPercent === undefined || (finite(item.taxPercent) && (item.taxPercent as number) >= 0), `${path}.lineItems.taxPercent`)
+      }
+    }
+  }
+  if (value.recurringSchedules !== undefined) {
+    requireValue(object(value.recurringSchedules), 'recurringSchedules')
+    for (const [id, s] of Object.entries(value.recurringSchedules)) {
+      const path = `recurringSchedules.${id}`
+      requireValue(safeKey(id) && object(s) && s.id === id, path)
+      for (const field of ['title', 'currency', 'startDate', 'nextRunDate', 'notes', 'createdAt', 'updatedAt']) text(s[field], `${path}.${field}`)
+      for (const field of ['clientId', 'paymentInstructions', 'paymentLinkUrl', 'lastStagedAt', 'lastRunDate']) optionalText(s[field], `${path}.${field}`)
+      requireValue(['monthly', 'quarterly', 'annual'].includes(String(s.cadence)), `${path}.cadence`)
+      requireValue(['active', 'paused'].includes(String(s.status)), `${path}.status`)
+      requireValue(s.termsDays === null || (Number.isInteger(s.termsDays) && (s.termsDays as number) >= 0), `${path}.termsDays`)
+      party(s.recipient, `${path}.recipient`)
+      requireValue(Array.isArray(s.lineItems), `${path}.lineItems`)
+      ;(s.lineItems as unknown[]).forEach((line, index) => {
+        requireValue(object(line), `${path}.lineItems.${index}`); text(line.description, `${path}.lineItems.${index}.description`)
+        for (const key of ['quantity', 'unitPrice', 'discountPercent', 'taxPercent']) {
+          requireValue(line[key] === null || (line[key] === undefined && (key === 'discountPercent' || key === 'taxPercent')) || finite(line[key]), `${path}.lineItems.${index}.${key}`)
+        }
+      })
+      requireValue(Array.isArray(s.stagedDraftIds), `${path}.stagedDraftIds`)
+      for (const draftId of s.stagedDraftIds as unknown[]) text(draftId, `${path}.stagedDraftIds`)
+      if (s.stagedRunDates !== undefined) {
+        requireValue(Array.isArray(s.stagedRunDates), `${path}.stagedRunDates`)
+        for (const runDate of s.stagedRunDates as unknown[]) text(runDate, `${path}.stagedRunDates`)
+      }
+    }
+  }
+}
 function linkedDocuments(value: unknown, path: string): void {
   if (value === undefined) return
   requireValue(Array.isArray(value), path)
@@ -292,9 +365,23 @@ export function assertForwardTransition(previous: InvoiceStore, next: InvoiceSto
     if (!newer || newer.number !== invoice.number || newer.historical !== invoice.historical || (invoice.numberText !== undefined && newer.numberText !== invoice.numberText) ||
       newer.versions.length < invoice.versions.length || invoice.versions.some((version, index) => newer.versions[index]?.id !== version.id) ||
       newer.currentVersionId !== newer.versions.at(-1)?.id ||
-      invoice.history.some((entry, index) => JSON.stringify(newer.history[index]) !== JSON.stringify(entry)) || invoice.versions.some(version =>
+      invoice.history.some((entry, index) => JSON.stringify(newer.history[index]) !== JSON.stringify(entry)) ||
+      (invoice.payments ?? []).some((entry, index) => JSON.stringify(newer.payments?.[index]) !== JSON.stringify(entry)) ||
+      invoice.versions.some(version =>
       JSON.stringify(newer.versions.find(v => v.id === version.id)) !== JSON.stringify(version))) {
       throw new Error('Issued numbers and retained versions are immutable.')
+    }
+  }
+  if (previous.creditNoteSequence) {
+    const nextSeq = next.creditNoteSequence
+    if (!nextSeq || nextSeq.nextNumber < previous.creditNoteSequence.nextNumber ||
+      previous.creditNoteSequence.reservedNumbers.some(n => !nextSeq.reservedNumbers.includes(n))) {
+      throw new Error('Reserved credit note numbers cannot be reset or reused.')
+    }
+  }
+  for (const creditNote of Object.values(previous.creditNotes ?? {})) {
+    if (JSON.stringify(next.creditNotes?.[creditNote.id]) !== JSON.stringify(creditNote)) {
+      throw new Error('Issued credit notes are immutable.')
     }
   }
   // A sent agreement's number, parties and text are what the other side has; after signing it never returns to a draft.
@@ -345,18 +432,19 @@ export function parseNavigation(value: Record<string, unknown>): NavigationPrefe
   if (!object(nav)) return structuredClone(defaultNavigation)
   const archive = object(nav.archive) ? nav.archive : {}
   return {
-    destination: ['proposals', 'agreements', 'clients', 'contractors', 'library', 'business'].includes(String(nav.destination)) ? nav.destination as NavigationPreferences['destination'] : 'invoices',
+    destination: ['recurring', 'proposals', 'agreements', 'clients', 'contractors', 'library', 'business'].includes(String(nav.destination)) ? nav.destination as NavigationPreferences['destination'] : 'invoices',
     selectedInvoiceId: typeof nav.selectedInvoiceId === 'string' ? nav.selectedInvoiceId : null,
     selectedClientId: typeof nav.selectedClientId === 'string' ? nav.selectedClientId : null,
     selectedAgreementId: typeof nav.selectedAgreementId === 'string' ? nav.selectedAgreementId : null,
     selectedLibraryId: typeof nav.selectedLibraryId === 'string' ? nav.selectedLibraryId : null,
     selectedContractorId: typeof nav.selectedContractorId === 'string' ? nav.selectedContractorId : null,
     selectedProposalId: typeof nav.selectedProposalId === 'string' ? nav.selectedProposalId : null,
+    selectedScheduleId: typeof nav.selectedScheduleId === 'string' ? nav.selectedScheduleId : null,
     scrollTop: typeof nav.scrollTop === 'number' && Number.isFinite(nav.scrollTop) && nav.scrollTop >= 0 ? nav.scrollTop : 0,
     archive: {
       query: typeof archive.query === 'string' ? archive.query : undefined,
       clientId: typeof archive.clientId === 'string' ? archive.clientId : undefined,
-      status: ['draft', 'issued', 'open', 'sent', 'overdue', 'paid'].includes(String(archive.status)) ? archive.status as 'draft' : 'all',
+      status: ['draft', 'issued', 'open', 'sent', 'overdue', 'partially_paid', 'paid', 'credited'].includes(String(archive.status)) ? archive.status as 'draft' : 'all',
       historicalOnly: archive.historicalOnly === true,
       sortBy: ['invoiceDate', 'number', 'client'].includes(String(archive.sortBy)) ? archive.sortBy as 'invoiceDate' | 'number' | 'client' : 'updatedAt',
       sortDirection: archive.sortDirection === 'ascending' ? 'ascending' : 'descending',

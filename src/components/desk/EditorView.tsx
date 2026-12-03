@@ -3,8 +3,11 @@ import type { ClientDirectory } from '../../hooks/useClientDirectory'
 import type { InvoiceProduct } from '../../hooks/useInvoiceProduct'
 import { calculateInvoice } from '../../lib/invoices/calculations'
 import { COMMON_CURRENCIES, supportedCurrencies } from '../../lib/invoices/defaults'
+import { buildInvoiceSepaQr } from '../../lib/invoices/epcSepa'
 import { TERMS_PRESETS, termsLabel } from '../../lib/invoices/lifecycle'
 import { formatAmount, formatMoney, isZeroMoney } from '../../lib/invoices/money'
+import { validatePaymentLinkUrl } from '../../lib/invoices/paymentLinks'
+import { invoiceHtml } from '../../lib/invoices/presentation'
 import type { Diagnostic, InvoiceStore } from '../../lib/invoices/types'
 import { AppearanceControls } from './AppearanceControls'
 import { ClientPicker } from './ClientPicker'
@@ -13,6 +16,7 @@ import { LinesEditor } from './LinesEditor'
 import { PreviewPane } from './PreviewPane'
 import { EmailsInput } from './EmailsInput'
 import { PeopleLookupInput } from './PeopleLookupInput'
+import { PaymentLinkFix } from './PaymentLinkFix'
 import { Icon, Money, compactAttrs } from './bits'
 import { agentRefs, invoiceRefs } from '../../lib/agentRefs'
 import { Area, Body, Btn, Callout, Chip, Dot, Field, Grid, Hint, Input, Main, Meta, Mono, Panel, Sec, SecHead, Select, Switch, TopBar } from './deskStyles'
@@ -50,12 +54,19 @@ export function EditorView({ product: p, directory: d, store, disabled, compact 
     return null
   }
   const previewDiagnostics = [...(p.preview?.diagnostics.filter(candidate => !candidate.field.startsWith('pages.')) ?? []), ...calculation.warnings]
+  const sepaCheck = buildInvoiceSepaQr(content, p.label, calculation.total, 108)
+  const linkCheck = validatePaymentLinkUrl(content.paymentLinkUrl)
+  const sourceSchedule = selected.sourceScheduleId ? store.recurringSchedules?.[selected.sourceScheduleId] : undefined
+  let fallbackHtml: string | null = null
+  if (!p.preview?.pages?.length && content.lineItems.length > 0 && typeof invoiceHtml === 'function') {
+    try { fallbackHtml = invoiceHtml(content, p.label) } catch { fallbackHtml = null }
+  }
   return (
     <>
       <TopBar as="div" {...bar} style={{ height: 44, background: 'transparent' }}>
         {compact ? <Btn $quiet $sm onClick={() => p.openInvoice(null)}><Icon.back />Back</Btn> : null}
         <Mono style={{ fontSize: 14, fontWeight: 500 }}>{historical && originalNumber ? `#${originalNumber}` : p.label}</Mono>
-        <Chip $tone={correction ? 'warn' : historical ? 'info' : 'neutral'}>{compact ? (correction ? 'Correction' : 'Draft') : correction ? 'Correction · same number, new version' : historical ? 'Registering a past invoice' : 'Draft · number assigned when issued'}</Chip>
+        <Chip $tone={correction ? 'warn' : selected.sourceScheduleId ? 'warn' : historical ? 'info' : 'neutral'}>{compact ? (correction ? 'Correction' : 'Draft') : correction ? 'Correction · same number, new version' : selected.sourceScheduleId ? 'Recurring draft · human review required' : historical ? 'Registering a past invoice' : 'Draft · number assigned when issued'}</Chip>
         {selected.source && !correction ? <Hint {...hide}>copied from {p.labelFor(selected.source.invoiceId) ?? 'a draft'}</Hint> : null}
         <span style={{ flex: 1 }} />
         {compact ? <Mono data-compact-total="">{formatMoney(calculation.total, content.currency)}</Mono> : null}
@@ -66,6 +77,15 @@ export function EditorView({ product: p, directory: d, store, disabled, compact 
       </TopBar>
       <Body {...page} style={{ position: 'relative' }} {...agentRefs(`${p.label}${correction ? ' · correction' : ' · draft'}`, invoiceRefs(selected.id), invoiceRefs(selected.correctionOf), '@open')}>
         <Panel {...keep} $strong style={{ flex: '0 0 700px', overflow: 'auto' }}>
+          {selected.sourceScheduleId ? (
+            <div style={{ padding: '12px 18px 0' }}>
+              <Callout $tone="warn" style={{ alignItems: 'center' }}>
+                <Icon.clock />
+                <span><b>Staged from recurring schedule{sourceSchedule ? ` “${sourceSchedule.title}”` : ''}.</b> Review line items, dates, and payment links before issuing — drafts are never auto-sent.</span>
+                {sourceSchedule ? <><span className="sp" /><Btn $sm $quiet onClick={() => void p.openSchedule(sourceSchedule.id)}>View schedule</Btn></> : null}
+              </Callout>
+            </div>
+          ) : null}
           <Sec>
             <SecHead><h3>Bill to</h3>{linkedClient ? <Chip $tone="acc">From directory · {linkedClient.name}</Chip> : null}<span className="sp" />
               <Btn {...hide} $quiet $sm disabled={disabled} onClick={event => setPicker(event.currentTarget.getBoundingClientRect())}>{linkedClient ? 'Change client' : 'Choose a client'}</Btn>
@@ -116,6 +136,53 @@ export function EditorView({ product: p, directory: d, store, disabled, compact 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <Field><span>Note to client</span><Input value={content.notes} placeholder="Printed under the totals" onChange={event => p.editDraft({ notes: event.target.value })} /></Field>
                 <Field {...hide}><span>Payment instructions</span><Area style={{ minHeight: 48, fontSize: 12 }} value={content.paymentInstructions} onChange={event => p.editDraft({ paymentInstructions: event.target.value })} /><Hint>From Business defaults. Change it here for this invoice only.</Hint></Field>
+                <Grid {...hide} $cols="1.3fr 1fr">
+                  <Field>
+                    <span>SEPA IBAN (for EUR EPC-QR)</span>
+                    <Input
+                      value={content.sepaIban ?? ''}
+                      aria-invalid={sepaCheck.applicable && !sepaCheck.ok && sepaCheck.field === 'iban'}
+                      placeholder="DE89 3704 0044 0532 0130 00"
+                      onChange={event => p.editDraft({ sepaIban: event.target.value || undefined })}
+                    />
+                  </Field>
+                  <Field>
+                    <span>SEPA BIC (optional)</span>
+                    <Input
+                      value={content.sepaBic ?? ''}
+                      aria-invalid={sepaCheck.applicable && !sepaCheck.ok && sepaCheck.field === 'bic'}
+                      placeholder="COBADEFFXXX"
+                      onChange={event => p.editDraft({ sepaBic: event.target.value || undefined })}
+                    />
+                  </Field>
+                </Grid>
+                {sepaCheck.applicable && !sepaCheck.ok ? (
+                  <Callout {...hide} $tone="warn" style={{ alignItems: 'center' }}>
+                    <Icon.warn />
+                    <span><b>No SEPA QR on this invoice:</b> {sepaCheck.error} {sepaCheck.fixHint}</span>
+                    {(store.business.sepaIban && store.business.sepaIban !== content.sepaIban) || content.sepaIban || content.sepaBic ? <span className="sp" /> : null}
+                    {store.business.sepaIban && store.business.sepaIban !== content.sepaIban ? (
+                      <Btn type="button" $sm disabled={disabled} onClick={() => p.editDraft({ sepaIban: store.business.sepaIban, sepaBic: store.business.sepaBic, sepaBeneficiary: store.business.sepaBeneficiary })}>Use Business IBAN</Btn>
+                    ) : null}
+                    {(sepaCheck.field === 'iban' && content.sepaIban) || (sepaCheck.field === 'bic' && content.sepaBic) ? (
+                      <Btn type="button" $sm $quiet disabled={disabled} onClick={() => p.editDraft(sepaCheck.field === 'bic' ? { sepaBic: undefined } : { sepaIban: undefined })}>Clear {sepaCheck.field === 'bic' ? 'BIC' : 'IBAN'}</Btn>
+                    ) : null}
+                  </Callout>
+                ) : sepaCheck.ok ? (
+                  <Hint {...hide}>EPC069-12 SEPA QR ready ({sepaCheck.amountText} · {sepaCheck.formattedIban}).</Hint>
+                ) : null}
+                <Field {...hide}>
+                  <span>Stripe / Hosted Payment Link (https://)</span>
+                  <Input
+                    value={content.paymentLinkUrl ?? ''}
+                    aria-invalid={!linkCheck.valid}
+                    placeholder="https://buy.stripe.com/..."
+                    onChange={event => p.editDraft({ paymentLinkUrl: event.target.value || undefined })}
+                  />
+                  {!linkCheck.valid
+                    ? <PaymentLinkFix value={content.paymentLinkUrl} check={linkCheck} fallback={store.business.defaultPaymentLinkUrl} disabled={disabled} onChange={next => p.editDraft({ paymentLinkUrl: next || undefined })} />
+                    : linkCheck.url ? <Hint>Printed as a “{linkCheck.label}” button with a QR code.</Hint> : null}
+                </Field>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><Meta>Subtotal</Meta><Mono>{formatAmount(calculation.subtotal, content.currency)}</Mono></div>
@@ -142,7 +209,7 @@ export function EditorView({ product: p, directory: d, store, disabled, compact 
               <AppearanceControls invoiceLocal presentation={content.presentation} store={store} diagnostics={p.presentationDiagnostics} disabled={disabled} onChange={p.editPresentation} onImportLogo={p.importDraftLogo} />
             </Panel>
           ) : (
-            <PreviewPane pages={p.preview?.pages ?? null} diagnostics={previewDiagnostics} rendering={!p.preview} caption={p.dirty ? 'catching up with your edits' : 'current as of your last edit'} quickFix={quickFix} onOpenAppearance={() => setAppearance(true)} onRefresh={p.preparePreview} emptyText="The pages appear here once the draft has a client and a line." />
+            <PreviewPane pages={p.preview?.pages ?? null} fallbackHtml={fallbackHtml} diagnostics={previewDiagnostics} rendering={!p.preview && !fallbackHtml} caption={p.dirty ? 'catching up with your edits' : fallbackHtml ? 'live HTML preview (offline)' : 'current as of your last edit'} quickFix={quickFix} onOpenAppearance={() => setAppearance(true)} onRefresh={p.preparePreview} emptyText="The pages appear here once the draft has a client and a line." />
           )}
         </Main>
         {picker ? <ClientPicker directory={d} anchor={picker} onClose={() => setPicker(null)} onPick={client => { setPicker(null); void p.applyClient(client.id) }} /> : null}

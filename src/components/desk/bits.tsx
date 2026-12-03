@@ -4,7 +4,15 @@ import { formatMoney } from '../../lib/invoices/money'
 import { longDate } from '../../lib/invoices/dates'
 import { Chip, type Tone } from './deskStyles'
 
-export const markTone: Record<InvoiceMark, Tone> = { issued: 'neutral', sent: 'info', overdue: 'bad', paid: 'ok' }
+export const markTone: Record<InvoiceMark, Tone> = {
+  issued: 'neutral',
+  sent: 'info',
+  overdue: 'bad',
+  partially_paid: 'warn',
+  paid: 'ok',
+  credited: 'acc',
+  overpaid_guard: 'bad',
+}
 
 /** One chip that says where an issued invoice stands. */
 export function StandingChip({ mark, daysOverdue, paidAt, sentAt }: { mark: InvoiceMark; daysOverdue?: number; paidAt?: string; sentAt?: string }): React.ReactElement {

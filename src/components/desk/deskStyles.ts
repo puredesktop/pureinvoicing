@@ -91,20 +91,38 @@ export const Tabs = styled.div`
   gap: 2px;
   /* Narrow: the places scroll inside their own strip instead of pushing the bar wider than the window. */
   ${NARROW} { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  /* Narrow, standalone bar (wordmark first): the places take their own full-width second line, never clipped between wordmark and save state. */
+  ${NARROW} { ${Wordmark} ~ [data-desk-tools] > & { flex: 1 0 100%; order: 3; } }
 `
+/** The desk bar's tools row. Narrow + standalone: its children join the bar's own wrapping row so the places can drop to a full line. */
+export const HeaderRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  ${NARROW} { ${Wordmark} ~ & { display: contents; } }
+`
+/* One weight in every state: choosing a place changes colour and fill, never the width, so its neighbours never move. */
 export const Tab = styled.button<{ $on?: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
   height: 28px;
   padding: 0 12px;
   border: 0;
-  border-radius: 3px;
+  border-radius: 0;
   background: transparent;
   color: ${({ $on }) => ($on ? 'var(--n-ink)' : 'var(--n-soft)')};
-  font-weight: ${({ $on }) => ($on ? 600 : 500)};
+  font-weight: 500;
   font-size: 12.5px;
   cursor: pointer;
   white-space: nowrap;
-  &:hover { background: var(--n-hover); }
-  ${({ $on }) => ($on ? css`${selectedRow} border-radius: 3px;` : '')}
+  &:hover:not(:disabled) { background: var(--n-hover); color: var(--n-ink); }
+  &:disabled { cursor: default; }
+  ${({ $on }) => ($on ? selectedRow : '')}
+  .count { min-width: 16px; padding: 0 4px; border-radius: 2px; background: var(--n-hover); box-shadow: inset 0 0 0 1px var(--d-warn-ink); color: var(--d-warn-ink); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
   ${TOUCH} { height: 44px; padding: 0 14px; }
 `
 export const SearchBox = styled.label`
@@ -132,6 +150,8 @@ export const Btn = styled.button<{ $acc?: boolean; $quiet?: boolean; $danger?: b
   font-size: ${({ $sm }) => ($sm ? '12px' : '12.5px')};
   ${({ $danger }) => ($danger ? 'color: var(--p-failed-text);' : '')}
   ${({ $acc }) => ($acc ? primaryLook : '')}
+  /* A pressed toggle (a quick date, Appearance) reads as chosen, square like every selection. */
+  ${({ $acc }) => ($acc ? '' : css`&[aria-pressed='true'] { ${selectedRow} border-radius: 3px; border-color: transparent; }`)}
   kbd { font: 500 10.5px var(--d-mono); opacity: 0.75; }
   svg { width: 15px; height: 15px; flex: 0 0 auto; }
   ${TOUCH} { height: auto; min-height: 44px; padding: 0 ${({ $sm }) => ($sm ? '12px' : '14px')}; }
@@ -139,7 +159,7 @@ export const Btn = styled.button<{ $acc?: boolean; $quiet?: boolean; $danger?: b
 export const Pill = styled.button<{ $on?: boolean; $quiet?: boolean }>`
   ${quiet}
   font-weight: 500;
-  ${({ $on }) => ($on ? css`${selectedRow} border-radius: 3px; border-color: transparent; font-weight: 600;` : '')}
+  ${({ $on }) => ($on ? css`${selectedRow} border-radius: 3px; border-color: transparent;` : '')}
   .caret { font-size: 9px; opacity: 0.6; }
   ${TOUCH} { height: auto; min-height: 44px; padding: 0 14px; }
 `
@@ -194,6 +214,8 @@ export const Rail = styled.nav`
     > button { flex: 0 1 auto; width: auto; max-width: 100%; min-width: 0; border-radius: 3px; }
     > :not(button) { flex: 1 1 100%; min-width: 0; }
     > span:empty { display: none; }
+    /* A rail of records (recurring schedules) rather than places: each row keeps the full width. */
+    &[data-list] > button { flex: 1 1 100%; }
   }
 `
 export const RailRow = styled.button<{ $on?: boolean }>`
@@ -280,6 +302,8 @@ export const SecHead = styled.div`
   gap: 10px;
   min-height: 26px;
   .sp { flex: 1; }
+  /* Narrow: a heading with several actions wraps them under it rather than pushing the panel wider than the window. */
+  ${NARROW} { flex-wrap: wrap; row-gap: 6px; h3 { min-width: 0; overflow-wrap: anywhere; } }
 `
 export const Field = styled.label`
   display: flex;
@@ -370,9 +394,20 @@ export const Callout = styled.div<{ $tone?: Tone }>`
   border: 1px solid ${({ $tone }) => ($tone && $tone !== 'neutral' ? toneInk[$tone] : 'var(--n-line)')};
   color: var(--n-ink);
   font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  > span:not(.sp) { min-width: 0; }
   b { font-weight: 600; }
   .sp { flex: 1; }
   svg { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 1px; color: ${({ $tone }) => ($tone && $tone !== 'neutral' ? toneInk[$tone] : 'var(--n-soft)')}; }
+  /* Narrow: the message keeps the width and its fix drops to a line of its own instead of squeezing the words. */
+  ${NARROW} {
+    flex-wrap: wrap;
+    > span:not(.sp) { flex: 1 1 calc(100% - 26px); }
+    .sp { flex: 0 0 100%; height: 0; }
+    > button, > a { margin-left: 25px; }
+    > button ~ button, > a ~ button, > button ~ a { margin-left: 0; }
+  }
 `
 export const Seg = styled.div`
   display: inline-flex;
@@ -386,11 +421,11 @@ export const SegBtn = styled.button<{ $on?: boolean }>`
   background: transparent;
   color: ${({ $on }) => ($on ? 'var(--n-ink)' : 'var(--n-soft)')};
   font-size: 12px;
-  font-weight: ${({ $on }) => ($on ? 600 : 500)};
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   &:hover { background: var(--n-hover); }
-  ${({ $on }) => ($on ? css`${selectedRow} border-radius: 3px;` : '')}
+  ${({ $on }) => ($on ? selectedRow : '')}
   ${TOUCH} { height: 44px; min-width: 44px; padding: 0 12px; }
 `
 export const Switch = styled.label<{ $on?: boolean }>`
@@ -419,11 +454,14 @@ export const Avatar = styled.span<{ $hue: number; $size?: number }>`
   font-size: ${({ $size = 24 }) => Math.round($size * 0.42)}px;
   font-weight: 600;
 `
+/** The printed page: the one surface that stays white in every theme, framed by a hairline so it sits cleanly on a dark desk. */
 export const Paper = styled.div`
-  background: #fff;
+  flex: 0 0 auto;
+  background: #ffffff;
   color: #16181d;
-  box-shadow: 0 1px 2px rgba(18, 18, 22, 0.05), 0 18px 48px rgba(18, 18, 22, 0.13);
+  box-shadow: 0 0 0 1px var(--n-line), 0 1px 2px rgba(18, 18, 22, 0.05), 0 18px 48px rgba(18, 18, 22, 0.13);
   img { display: block; width: 100%; height: auto; }
+  iframe { display: block; width: 100%; border: 0; background: #ffffff; }
 `
 export const Scrim = styled.div`
   position: absolute;
@@ -539,4 +577,187 @@ export const Slot = styled.div`
   color: var(--d-muted);
   font-size: 12.5px;
   svg { width: 15px; height: 15px; flex: 0 0 auto; }
+`
+
+/** A word that does something inside a sentence (clear, edit, directory): underlined, never a raised button; a full 44px target on touch. */
+export const LinkBtn = styled.button<{ $acc?: boolean }>`
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: ${({ $acc }) => ($acc ? 'var(--d-acc-ink)' : 'inherit')};
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+  &:hover:not(:disabled) { text-decoration-color: currentColor; }
+  &:disabled { opacity: 0.5; cursor: default; }
+  ${TOUCH} { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; vertical-align: middle; }
+`
+
+/**
+ * A money summary: labels on the left, amounts on one right edge, the total under a hairline. A definition list, so the
+ * phone rule for inline grids leaves it two columns.
+ */
+export const Ledger = styled.dl`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  row-gap: 6px;
+  align-items: baseline;
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--n-sheet);
+  border: 1px solid var(--n-line);
+  border-radius: 3px;
+  font-size: 12.5px;
+  dt { margin: 0; min-width: 0; color: var(--d-muted); }
+  dt small { margin-left: 6px; font-size: 11px; color: var(--d-faint); }
+  dd { margin: 0; text-align: right; white-space: nowrap; color: var(--d-ink); }
+  .total { margin-top: 2px; padding-top: 9px; border-top: 1px solid var(--d-line); }
+  dt.total { color: var(--d-ink); font-weight: 600; }
+  dd.total { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+`
+
+/** One ledger entry (a payment, a credit note): what it is, what it says, the amount on the right edge. */
+export const Entry = styled.div`
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 3px;
+  align-items: center;
+  padding: 9px 12px;
+  background: var(--n-sheet);
+  border: 1px solid var(--n-line);
+  border-radius: 3px;
+  font-size: 12.5px;
+  .what { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .amt { font-weight: 600; text-align: right; white-space: nowrap; }
+  .more { grid-column: 2 / -1; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: var(--d-muted); font-size: 11.5px; overflow-wrap: anywhere; }
+  .acts { grid-column: 2 / -1; display: flex; align-items: center; gap: 8px; }
+  .acts .sp { flex: 1; }
+`
+
+/** A pay card: the QR (when there is one) beside what it pays; the words drop under the code when the column is narrow. */
+export const PayCard = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 14px;
+  padding: 12px;
+  background: var(--n-sheet);
+  border: 1px solid var(--n-line);
+  border-radius: 3px;
+  > .body { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  .name { font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+  .iban { font-size: 12px; letter-spacing: 0.02em; overflow-wrap: anywhere; }
+  .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; color: var(--d-muted); font-size: 11.5px; }
+  .facts > :nth-child(even) { color: var(--d-ink); overflow-wrap: anywhere; }
+  .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+`
+
+/**
+ * The quiet zone a scanner needs: white in every theme, like the printed page, with a firm hairline so it reads as a
+ * deliberate tile on a dark desk rather than a light leak.
+ */
+export const QrFrame = styled.div`
+  flex: 0 0 auto;
+  padding: 6px;
+  line-height: 0;
+  background: #ffffff;
+  border: 1px solid var(--n-strong);
+  border-radius: 2px;
+  svg { display: block; max-width: 100%; height: auto; }
+`
+
+const visuallyHidden = css`
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+`
+/**
+ * A line-item row: description, quantity, rate, tax, remove. Every row carries its labels (so each input is named);
+ * rows after the first hide them on a wide screen. Narrow: the description takes its own line and the numbers share the next.
+ */
+export const LineGrid = styled.div<{ $first?: boolean }>`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 108px 72px auto;
+  gap: 6px;
+  align-items: end;
+  > label > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  ${({ $first }) => ($first ? '' : css`> label > span:first-child { ${visuallyHidden} }`)}
+  > button { width: 30px; height: 30px; }
+  ${TOUCH} { > button { width: 44px; height: 44px; } }
+  ${NARROW} {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--n-fence);
+    > label:first-child { grid-column: 1 / -1; }
+    > label > span:first-child { position: static; width: auto; height: auto; overflow: hidden; clip: auto; }
+  }
+`
+
+/** A sheet's head: kicker, one 16px title, a line of facts, the close button. */
+export const SheetHead = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--d-line);
+  > div { min-width: 0; flex: 1 1 auto; }
+  .t { margin-top: 3px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .t em { font-style: normal; font-weight: 400; color: var(--d-muted); }
+  .facts { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; font-size: 12px; color: var(--d-muted); }
+  .facts b { font-weight: 500; color: var(--d-ink); }
+  ${NARROW} { padding: 12px 14px 10px; }
+`
+export const SheetBody = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow: auto;
+  ${NARROW} { padding: 12px 14px; }
+`
+/** A sheet's foot: what the action leaves behind on the left, Cancel and the one main action on the right; on a phone, two equal buttons. */
+export const SheetFoot = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--d-line);
+  background: var(--n-panel);
+  .sp { flex: 1; }
+  ${NARROW} {
+    padding: 10px 14px;
+    > :first-child:not(button) { flex: 1 1 100%; }
+    .sp { display: none; }
+    > button { flex: 1 1 0; }
+  }
+`
+
+/** Three figures after an action, each label over its amount on one right edge; on a phone, one row each. */
+export const SummaryStrip = styled.div`
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--n-panel);
+  border: 1px solid var(--d-line);
+  border-radius: 3px;
+  > div { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 0; padding: 10px 12px; border-left: 1px solid var(--d-line); }
+  > div:first-child { border-left: 0; }
+  .l { font-size: 11.5px; color: var(--d-muted); white-space: nowrap; }
+  .v { max-width: 100%; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v.minor { font-size: 13px; font-weight: 500; color: var(--d-soft); }
+  ${NARROW} {
+    grid-template-columns: minmax(0, 1fr);
+    > div { flex-direction: row; align-items: baseline; justify-content: space-between; padding: 8px 12px; border-left: 0; border-top: 1px solid var(--d-line); }
+    > div:first-child { border-top: 0; }
+  }
 `

@@ -7,7 +7,7 @@ import { workspaceState } from '../../lib/invoices/queries'
 import { PaymentDialog, type PaymentTarget } from './PaymentDialog'
 import { NotesDialog } from './Annotations'
 import type { ArchiveQuery, InvoiceStore } from '../../lib/invoices/types'
-import { Avatar, Body, Btn, Card, Chip, Dot, Hint, IconBtn, Kicker, List, Main, Meta, Mono, Panel, Pill, Popover, MenuHead, MenuItem, Rail, RailRow, SearchBox, Select } from './deskStyles'
+import { Avatar, Body, Btn, Callout, Card, Chip, Dot, Hint, IconBtn, Kicker, List, Main, Meta, Mono, Panel, Pill, Popover, MenuHead, MenuItem, Rail, RailRow, SearchBox, Select } from './deskStyles'
 import { Icon, StandingChip, hueOf, initials, shortDate, whenWords } from './bits'
 import { FirstUse } from './FirstUse'
 import { ImportSheet } from './ImportSheet'
@@ -22,7 +22,20 @@ const PLACES: Array<{ id: Place; label: string; color?: string }> = [
 ]
 
 type ArchiveRow = InvoiceProduct['archive']['items'][number]
-const paymentTarget = (row: ArchiveRow): PaymentTarget => ({ id: row.id, numberText: row.numberText ?? '', client: row.recipient.name || 'Unnamed client', total: String(row.total), currency: row.currency ?? undefined, dueDate: row.dueDate ?? undefined, marks: row.marks ?? undefined })
+const paymentTarget = (row: ArchiveRow): PaymentTarget => ({
+  id: row.id,
+  numberText: row.numberText ?? '',
+  client: row.recipient.name || 'Unnamed client',
+  total: String(row.total),
+  balanceDue: row.balanceDue ?? String(row.total),
+  creditedTotal: row.creditedTotal ?? undefined,
+  paidTotal: row.paidTotal ?? undefined,
+  currency: row.currency ?? undefined,
+  dueDate: row.dueDate ?? undefined,
+  marks: row.marks ?? undefined,
+  legacyPaidMarkOnly: row.legacyPaidMarkOnly,
+  versionId: row.latestVersion ?? undefined,
+})
 
 /** The archive: places and money in the rail, the list in the middle, one primary action. */
 export function ArchiveView({ product: p, setup: s, store, disabled }: { product: InvoiceProduct; setup: BusinessSetup; store: InvoiceStore; disabled: boolean }): React.ReactElement {
@@ -83,9 +96,18 @@ export function ArchiveView({ product: p, setup: s, store, disabled }: { product
       </Rail>
       <Main data-stack="">
         {state.firstUse ? <FirstUse product={p} setup={s} store={store} disabled={disabled} /> : null}
+        {p.dueRecurring.length > 0 ? (
+          <Callout $tone="warn" style={{ alignItems: 'center' }}>
+            <Icon.clock />
+            <span><b>{p.dueRecurring.length} recurring schedule{p.dueRecurring.length === 1 ? ' is' : 's are'} due.</b> Staging adds {p.dueRecurring.length === 1 ? 'a draft' : 'drafts'} here for your review; nothing is issued or sent.</span>
+            <span className="sp" />
+            <Btn $sm $quiet onClick={() => void p.navigate('recurring')}>Open schedules</Btn>
+            <Btn $acc $sm disabled={disabled} onClick={() => void p.stageDueRecurringDrafts()}>Stage due drafts</Btn>
+          </Callout>
+        ) : null}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <SearchBox><Icon.search /><input type="search" placeholder="Search number, client or reference" value={q.query ?? ''} onChange={event => filter({ query: event.target.value })} /></SearchBox>
-          <Pill $on={!!q.status && !['all', 'overdue', 'open', 'draft'].includes(q.status)} onClick={event => setMenu({ kind: 'status', rect: event.currentTarget.getBoundingClientRect() })}>{q.status === 'sent' ? 'Sent' : q.status === 'paid' ? 'Paid' : q.status === 'issued' ? 'Issued' : 'Status'} <span className="caret">▾</span></Pill>
+          <Pill $on={!!q.status && !['all', 'overdue', 'open', 'draft'].includes(q.status)} onClick={event => setMenu({ kind: 'status', rect: event.currentTarget.getBoundingClientRect() })}>{q.status === 'sent' ? 'Sent' : q.status === 'paid' ? 'Paid' : q.status === 'partially_paid' ? 'Partially paid' : q.status === 'credited' ? 'Credited' : q.status === 'issued' ? 'Issued' : 'Status'} <span className="caret">▾</span></Pill>
           <Pill onClick={event => setMenu({ kind: 'sort', rect: event.currentTarget.getBoundingClientRect() })}>Sort: {sortWords[q.sortBy ?? 'updatedAt']} <span className="caret">▾</span></Pill>
           {q.historicalOnly ? <Pill $on onClick={() => filter({ historicalOnly: false })}>Historical only <span className="caret">×</span></Pill> : null}
           <span style={{ flex: 1 }} />
@@ -112,15 +134,33 @@ export function ArchiveView({ product: p, setup: s, store, disabled }: { product
                         <td><div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}><Avatar $hue={hueOf(row.recipient.name)}>{initials(row.recipient.name || '?')}</Avatar><div style={{ minWidth: 0 }}><div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.recipient.name || 'Unnamed client'}</div>{row.reference ? <Hint style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.reference}</Hint> : null}{row.notes.length ? <button type="button" className="note-line" title={row.notes.map(n => n.text).join('\n')} onClick={event => { event.stopPropagation(); setNotesFor(row.id) }}><Icon.note /><span>{row.notes[0].text}</span>{row.notes.length > 1 ? <small>+{row.notes.length - 1}</small> : null}</button> : null}</div></div></td>
                         <td className="c-issued">{draft ? <Meta>—</Meta> : shortDate(row.invoiceDate)}</td>
                         <td className="c-due" style={{ color: row.mark === 'overdue' ? 'var(--d-bad-ink)' : undefined }}>{row.dueDate ? shortDate(row.dueDate) : <Meta>—</Meta>}</td>
-                        <td className="num"><Mono>{formatMoney(row.total, row.currency)}</Mono></td>
+                        <td className="num">
+                          <Mono>{formatMoney(row.total, row.currency)}</Mono>
+                          {!draft && row.balanceDue && row.balanceDue !== row.total && row.mark !== 'paid' && row.mark !== 'credited' ? (
+                            <Hint style={{ display: 'block' }}>{formatMoney(row.balanceDue, row.currency)} due</Hint>
+                          ) : null}
+                        </td>
                         <td><div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          {draft ? <><Chip>Draft</Chip><Hint>edited {whenWords(row.updatedAt)}</Hint></> : <>{row.mark === 'paid' ? <button type="button" className="chip-button" title={`Paid ${row.marks?.paidAt ?? ''}${row.marks?.paidReference ? ` · ${row.marks.paidReference}` : ''}. Click to edit the payment.`} disabled={disabled} onClick={event => { event.stopPropagation(); setPaying(paymentTarget(row)) }} style={{ border: 0, padding: 0, background: 'none', cursor: 'pointer', font: 'inherit' }}><StandingChip mark="paid" paidAt={row.marks?.paidAt} /></button> : <StandingChip mark={row.mark as InvoiceMark} daysOverdue={row.daysOverdue} paidAt={row.marks?.paidAt} sentAt={row.marks?.sentAt} />}</>}
+                          {draft ? (
+                            <>
+                              <Chip $tone={row.sourceScheduleId ? 'warn' : 'neutral'}>{row.sourceScheduleId ? 'Recurring draft' : 'Draft'}</Chip>
+                              <Hint>{row.sourceScheduleId ? 'review before issuing' : `edited ${whenWords(row.updatedAt)}`}</Hint>
+                            </>
+                          ) : (
+                            <>
+                              {row.mark === 'paid' || row.legacyPaidMarkOnly ? (
+                                <button type="button" className="chip-button" title={`Paid ${row.marks?.paidAt ?? ''}${row.marks?.paidReference ? ` · ${row.marks.paidReference}` : ''}. Click to view or edit payment.`} disabled={disabled} onClick={event => { event.stopPropagation(); setPaying(paymentTarget(row)) }} style={{ border: 0, padding: 0, background: 'none', cursor: 'pointer', font: 'inherit' }}><StandingChip mark={row.mark as InvoiceMark} daysOverdue={row.daysOverdue} paidAt={row.marks?.paidAt} sentAt={row.marks?.sentAt} /></button>
+                              ) : (
+                                <StandingChip mark={row.mark as InvoiceMark} daysOverdue={row.daysOverdue} paidAt={row.marks?.paidAt} sentAt={row.marks?.sentAt} />
+                              )}
+                            </>
+                          )}
                         </div></td>
                         <td onClick={event => event.stopPropagation()}>
                           {/* The word buttons line up from the right; the notes button, icon only, holds the right edge. */}
-                          {!draft && row.mark !== 'paid' ? <Btn $sm disabled={disabled} style={{ marginRight: 6 }} onClick={() => setPaying(paymentTarget(row))}>Mark paid</Btn> : null}
+                          {!draft && row.mark !== 'paid' && row.mark !== 'credited' ? <Btn $sm disabled={disabled} style={{ marginRight: 6 }} onClick={() => setPaying(paymentTarget(row))}>{row.mark === 'partially_paid' ? 'Add payment' : 'Mark paid'}</Btn> : null}
                           {draft ? <Btn $sm onClick={() => p.openInvoice(row.id)}>Continue</Btn> : <Btn $sm disabled={disabled} onClick={() => { void p.openInvoice(row.id).then(() => p.download({ kind: 'downloadVersion' })) }}>PDF</Btn>}
-                          {!draft ? <IconBtn aria-label={`Notes on ${row.numberText}`} title={row.documentCount ? `Notes · ${row.documentCount} linked document${row.documentCount === 1 ? '' : 's'}` : 'Notes'} style={{ marginLeft: 6, verticalAlign: 'middle' }} onClick={() => setNotesFor(row.id)}><Icon.note /></IconBtn> : <span style={{ display: 'inline-block', width: 32 }} />}
+                          {!draft ? <IconBtn aria-label={`Notes on ${row.numberText}`} title={row.documentCount ? `Notes · ${row.documentCount} linked document${row.documentCount === 1 ? '' : 's'}` : 'Notes'} style={{ marginLeft: 6, verticalAlign: 'middle' }} onClick={() => setNotesFor(row.id)}><Icon.note /></IconBtn> : <IconBtn as="span" aria-hidden="true" style={{ marginLeft: 6, verticalAlign: 'middle', visibility: 'hidden' }} />}
                         </td>
                       </tr>
                     )
@@ -145,13 +185,13 @@ export function ArchiveView({ product: p, setup: s, store, disabled }: { product
       </Main>
       {notesInvoice ? <NotesDialog title={p.labelFor(notesInvoice.id) ?? ''} subtitle={notesInvoice.versions.find(v => v.id === notesInvoice.currentVersionId)?.content.recipient.name ?? ''} notes={notesInvoice.notes ?? []} disabled={disabled}
         onAdd={text => p.addNote(notesInvoice.id, text)} onUpdate={(noteId, change) => p.updateNote(notesInvoice.id, noteId, change)} onClose={() => setNotesFor(null)} /> : null}
-      {paying ? <PaymentDialog target={paying} disabled={disabled} onSave={(request, id) => void p.markInvoice(request, id)} onClose={() => setPaying(null)} /> : null}
+      {paying ? <PaymentDialog target={paying} disabled={disabled} onSave={(request, id) => void p.markInvoice(request, id)} onRecordPayment={input => void p.recordPartialPayment(input)} onClose={() => setPaying(null)} /> : null}
       <ImportSheet product={p} disabled={disabled} />
       {menu ? (
         <Popover data-popover role="menu" style={{ left: menu.rect.left, top: menu.rect.bottom + 6, width: 200 }}>
           {menu.kind === 'status' ? <>
             <MenuHead>Status</MenuHead>
-            {([['all', 'Everything'], ['issued', 'Issued'], ['sent', 'Sent'], ['paid', 'Paid']] as const).map(([value, label]) => <MenuItem key={value} $on={(q.status ?? 'all') === value} onClick={() => { filter({ status: value, historicalOnly: false }); setMenu(null) }}>{label}</MenuItem>)}
+            {([['all', 'Everything'], ['issued', 'Issued'], ['sent', 'Sent'], ['partially_paid', 'Partially paid'], ['paid', 'Paid'], ['credited', 'Credited']] as const).map(([value, label]) => <MenuItem key={value} $on={(q.status ?? 'all') === value} onClick={() => { filter({ status: value, historicalOnly: false }); setMenu(null) }}>{label}</MenuItem>)}
             <MenuItem $on={!!q.historicalOnly} onClick={() => { filter({ historicalOnly: !q.historicalOnly }); setMenu(null) }}>Historical only</MenuItem>
           </> : <>
             <MenuHead>Sort by</MenuHead>

@@ -3,6 +3,9 @@ import { calculateInvoice } from './calculations'
 import { formatAmount, formatMoney, isZeroMoney } from './money'
 import { termsLabel } from './lifecycle'
 import { longDate } from './dates'
+import { buildInvoiceSepaQr } from './epcSepa'
+import { buildPaymentLinkQr } from './paymentLinks'
+import type { InvoiceBalance } from './ledger'
 import type { Diagnostic, InvoiceContent, Presentation } from './types'
 export const escapeHtml = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 export function presentationDiagnostics(p: Presentation): Diagnostic[] {
@@ -49,7 +52,7 @@ export function fontDiagnostics(content: InvoiceContent): Diagnostic[] {
  * then the note and the payment block. Money is written with its currency's
  * grouping and precision; the currency is named once in the totals.
  */
-export function invoiceHtml(content: InvoiceContent, label: string, logoDataUrl?: string) {
+export function invoiceHtml(content: InvoiceContent, label: string, logoDataUrl?: string, ledger?: InvoiceBalance) {
   const p = content.presentation, m = p.marginsMm, totals = calculateInvoice(content)
   if (presentationDiagnostics(p).length) throw new Error('Correct presentation diagnostics before rendering.')
   const e = escapeHtml, cur = content.currency
@@ -67,6 +70,34 @@ export function invoiceHtml(content: InvoiceContent, label: string, logoDataUrl?
   const footerWidth = pageWidth - m.left - m.right - (p.showPageNumbers ? 24 : 0)
   const cols = showDiscount && showTax ? '44% 9% 15% 8% 8% 16%' : showDiscount || showTax ? '48% 9% 16% 10% 17%' : '55% 10% 17% 18%'
   const terms = content.termsDays !== null && content.termsDays !== undefined ? ` · ${e(termsLabel(content.termsDays))}` : ''
+
+  const payableAmount = ledger ? ledger.balanceDue : totals.total
+  const hasLedgerRows = !!ledger && (ledger.creditNotes.length > 0 || ledger.payments.length > 0)
+  const balanceChanged = !!ledger && (ledger.paidTotalMinor > 0n || ledger.creditedTotalMinor > 0n)
+  const sepaQr = (!ledger || ledger.balanceDueMinor > 0n) ? buildInvoiceSepaQr(content, label, payableAmount, 108) : null
+  const payLink = buildPaymentLinkQr(content.paymentLinkUrl, 96)
+  // Do not embed a fixed-amount hosted payment link once partial payments or credit notes reduce the balance.
+  const showOnlinePay = payLink.validation.valid && !!payLink.validation.url && !balanceChanged && (!ledger || ledger.balanceDueMinor > 0n)
+
+  const ledgerBlock = hasLedgerRows && ledger ? `
+<section class="ledger">
+  <div class="h">Account Statement &amp; Audit Trail</div>
+  <table class="ledger-table">
+    <tbody>
+      <tr><td>Original invoice total</td><td class="n">${formatMoney(ledger.originalTotal, cur)}</td></tr>
+      ${ledger.creditNotes.map(cn => `<tr><td>Credit note ${e(cn.numberText)} (${e(longDate(cn.issueDate))}) - ${e(cn.reason)}</td><td class="n">-${formatMoney(cn.total, cur)}</td></tr>`).join('')}
+      ${ledger.payments.map(pmt => `<tr><td>Payment (${e(pmt.method.toUpperCase())}, ${e(longDate(pmt.date))}${pmt.reference ? `, ref ${e(pmt.reference)}` : ''})</td><td class="n">-${formatMoney(pmt.amount, cur)}</td></tr>`).join('')}
+      <tr class="balance"><td>Balance due${cur ? ` (${e(cur)})` : ''}</td><td class="n">${formatMoney(ledger.balanceDue, cur)}</td></tr>
+    </tbody>
+  </table>
+</section>` : ''
+
+  const paymentExtras = (sepaQr?.ok || showOnlinePay) ? `
+<section class="pay-tools">
+  ${sepaQr?.ok ? `<div class="pay-card"><div class="qr-box">${sepaQr.svg}</div><div class="pay-meta"><div class="h">SEPA Credit Transfer (EPC QR)</div><div class="name">${e(sepaQr.beneficiary)}</div><div>IBAN: ${e(sepaQr.formattedIban)}</div>${sepaQr.bic ? `<div>BIC: ${e(sepaQr.bic)}</div>` : ''}<div>Amount: ${e(sepaQr.amountText)}</div>${sepaQr.remittance ? `<div>Ref: ${e(sepaQr.remittance)}</div>` : sepaQr.reference ? `<div>Ref: ${e(sepaQr.reference)}</div>` : ''}</div></div>` : ''}
+  ${showOnlinePay ? `<div class="pay-card">${payLink.svg ? `<div class="qr-box">${payLink.svg}</div>` : ''}<div class="pay-meta"><div class="h">${e(payLink.validation.label)}</div><div style="margin:2mm 0"><a class="pay-btn" href="${e(payLink.validation.url!)}" target="_blank" rel="noopener noreferrer">${e(payLink.validation.label)}</a></div><div class="pay-url">${e(payLink.validation.url!)}</div></div></div>` : ''}
+</section>` : ''
+
   return `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${e(label)}</title><style>
 ${fontCss}
 @page { size: ${p.pageSize}; margin: ${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;
@@ -102,7 +133,18 @@ th.n, td.n { text-align: right; font-variant-numeric: tabular-nums; }
 .totals th { text-align: left; font-weight: normal; text-transform: none; letter-spacing: 0; font-size: inherit; color: #3c4049; border: 0; padding: 1mm 6mm 1mm 0; }
 .totals td { text-align: right; border: 0; padding: 1mm 0; font-variant-numeric: tabular-nums; }
 .totals tr.due th, .totals tr.due td { font-weight: bold; border-top: 0.5mm solid ${p.accentColor}; padding-top: 2mm; font-size: ${p.bodyTextSizePt + 1}pt; }
+.ledger { break-inside: avoid; border: 0.3mm solid #d5d9df; padding: 3mm 4mm; background: #f8f9fb; }
+.ledger-table { width: 100%; border-collapse: collapse; margin: 0; font-size: ${Math.max(8, p.bodyTextSizePt - 1)}pt; }
+.ledger-table td { border-bottom: 0.2mm solid #e1e3e8; padding: 1.2mm 0; }
+.ledger-table tr.balance td { font-weight: bold; border-bottom: 0; border-top: 0.4mm solid ${p.accentColor}; padding-top: 2mm; }
 .pay { break-inside: avoid; }
+.pay-tools { break-inside: avoid; display: flex; flex-wrap: wrap; gap: 4mm; }
+.pay-card { flex: 1 1 76mm; display: flex; gap: 3.5mm; align-items: flex-start; border: 0.3mm solid #d5d9df; padding: 3mm; background: #ffffff; }
+.qr-box { flex: 0 0 auto; line-height: 0; border: 0.2mm solid #e1e3e8; padding: 1mm; background: #ffffff; }
+.qr-box svg { display: block; width: 26mm; height: 26mm; }
+.pay-meta { flex: 1 1 auto; min-width: 0; font-size: ${Math.max(8, p.bodyTextSizePt - 1.5)}pt; line-height: 1.35; overflow-wrap: anywhere; }
+.pay-btn { display: inline-block; padding: 1.5mm 3.5mm; background: ${p.accentColor}; color: #ffffff; text-decoration: none; font-weight: bold; font-size: ${Math.max(8, p.bodyTextSizePt - 1)}pt; }
+.pay-url { color: #6b6f78; font-size: ${Math.max(7.5, p.bodyTextSizePt - 2.5)}pt; }
 </style></head><body>
 <div class="identity">Invoice ${e(label)} · ${e(content.recipient.name)}</div><div class="footer">${e(p.footerText)}</div>
 <header class="head"><div class="from">${logoDataUrl ? `<div class="logo"><img alt="Business logo" src="${logoDataUrl}"></div>` : ''}${p.letterheadText ? `<div class="letterhead">${e(p.letterheadText)}</div>` : ''}<div class="party">${partyLines(content.sender)}</div></div>
@@ -110,6 +152,6 @@ th.n, td.n { text-align: right; font-variant-numeric: tabular-nums; }
 <section><div class="h">Bill to</div><div class="party">${partyLines(content.recipient)}</div></section>
 <table class="lines"><colgroup>${cols.split(' ').map(width => `<col style="width:${width}">`).join('')}</colgroup><thead><tr><th>Description</th><th class="n">Qty</th><th class="n">Rate</th>${showDiscount ? '<th class="n">Disc.</th>' : ''}${showTax ? '<th class="n">Tax</th>' : ''}<th class="n">Amount</th></tr></thead><tbody>${rows}</tbody></table>
 <div class="totals"><table><tr><th>Subtotal</th><td>${formatAmount(totals.subtotal, cur)}</td></tr>${isZeroMoney(totals.totalDiscount) ? '' : `<tr><th>Discount</th><td>−${formatAmount(totals.totalDiscount, cur)}</td></tr>`}${totals.taxBreakdown.filter(t => t.rate > 0).map(t => `<tr><th>Tax ${e(t.rate)}%</th><td>${formatAmount(t.amount, cur)}</td></tr>`).join('')}<tr class="due"><th>Total due${cur ? ` (${e(cur)})` : ''}</th><td>${formatMoney(totals.total, cur)}</td></tr></table></div>
-${content.notes.trim() ? `<section class="text">${e(content.notes)}</section>` : ''}${content.paymentInstructions.trim() ? `<section class="pay"><div class="h">Payment</div><div class="text">${e(content.paymentInstructions)}</div></section>` : ''}</body></html>`
+${ledgerBlock}${content.notes.trim() ? `<section class="text">${e(content.notes)}</section>` : ''}${content.paymentInstructions.trim() ? `<section class="pay"><div class="h">Payment</div><div class="text">${e(content.paymentInstructions)}</div></section>` : ''}${paymentExtras}</body></html>`
 }
 export { fontCss as embeddedFontCss }

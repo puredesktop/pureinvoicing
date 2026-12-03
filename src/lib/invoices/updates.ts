@@ -69,7 +69,11 @@ export function saveClient(store: InvoiceStore, details: Partial<Omit<Client, 'i
   return { ...store, clients: { ...store.clients, [clientId]: client } }
 }
 export function updateBusiness(store: InvoiceStore, details: Partial<Business>): InvoiceStore {
-  return { ...store, business: { ...store.business, ...details } }
+  const merged = { ...store.business, ...details }
+  for (const key of ['sepaIban', 'sepaBic', 'sepaBeneficiary', 'defaultPaymentLinkUrl'] as const) {
+    if (merged[key] !== undefined && !merged[key]!.trim()) delete merged[key]
+  }
+  return { ...store, business: merged }
 }
 export function createDraft(store: InvoiceStore, sourceInvoiceId?: string, sourceVersionId?: string, id = newId(), at = new Date().toISOString(), today = localToday()): InvoiceStore {
   if (sourceVersionId && !sourceInvoiceId) throw new Error('A source version requires a source invoice.')
@@ -86,10 +90,15 @@ export function createDraft(store: InvoiceStore, sourceInvoiceId?: string, sourc
       content = structuredClone(source.content); currencyReviewRequired = source.currencyReviewRequired
     }
   } else {
-    const { defaultPaymentInstructions, defaultTermsDays, ...sender } = store.business
+    const { defaultPaymentInstructions, defaultTermsDays, sepaIban, sepaBic, sepaBeneficiary, defaultPaymentLinkUrl, ...sender } = store.business
     content = { sender: structuredClone(sender), recipient: { name: '', address: '' }, invoiceDate: today,
       dueDate: null, termsDays: defaultTermsDays ?? null, reference: '', currency: 'USD', lineItems: [], notes: '',
-      paymentInstructions: defaultPaymentInstructions, presentation: structuredClone(store.template) }
+      paymentInstructions: defaultPaymentInstructions,
+      ...(sepaIban ? { sepaIban } : {}),
+      ...(sepaBic ? { sepaBic } : {}),
+      ...(sepaBeneficiary ? { sepaBeneficiary } : {}),
+      ...(defaultPaymentLinkUrl ? { paymentLinkUrl: defaultPaymentLinkUrl } : {}),
+      presentation: structuredClone(store.template) }
   }
   // Today's date; the due date follows the terms when there are any, else it waits for the person.
   content.invoiceDate = today; content.dueDate = termsDueDate(today, content.termsDays); content.reference = ''
@@ -121,8 +130,15 @@ export function applyDefaults(store: InvoiceStore, draftId: string, sources: Def
   if (!sources.length) throw new Error('Select defaults to apply.')
   for (const source of sources) {
     switch (source) {
-      case 'businessIdentity': { const { defaultPaymentInstructions: _, ...sender } = store.business; content.sender = structuredClone(sender); break }
-      case 'paymentInstructions': content.paymentInstructions = store.business.defaultPaymentInstructions; break
+      case 'businessIdentity': { const { defaultPaymentInstructions: _, defaultTermsDays: _t, sepaIban: _i, sepaBic: _b, sepaBeneficiary: _n, defaultPaymentLinkUrl: _u, ...sender } = store.business; content.sender = structuredClone(sender); break }
+      case 'paymentInstructions': {
+        content.paymentInstructions = store.business.defaultPaymentInstructions
+        if (store.business.sepaIban) content.sepaIban = store.business.sepaIban; else delete content.sepaIban
+        if (store.business.sepaBic) content.sepaBic = store.business.sepaBic; else delete content.sepaBic
+        if (store.business.sepaBeneficiary) content.sepaBeneficiary = store.business.sepaBeneficiary; else delete content.sepaBeneficiary
+        if (store.business.defaultPaymentLinkUrl) content.paymentLinkUrl = store.business.defaultPaymentLinkUrl; else delete content.paymentLinkUrl
+        break
+      }
       case 'template': content.presentation = structuredClone(store.template); break
       case 'client': {
         const client = clientId && Object.hasOwn(store.clients, clientId) ? store.clients[clientId] : undefined
