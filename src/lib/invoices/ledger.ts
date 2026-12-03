@@ -182,8 +182,9 @@ export function calculateInvoiceBalance(invoice: IssuedInvoice, creditNotes: Cre
   const creditedTotalMinor = sortedCredits.reduce((acc, cn) => acc + moneyToMinor(cn.total, precision), 0n)
   let paidTotalMinor = sortedPayments.reduce((acc, p) => acc + moneyToMinor(p.amount, precision), 0n)
 
-  // Preserve full backward compatibility with legacy mark-paid invoices that have no ledger entries.
-  const legacyPaidMarkOnly = !!invoice.marks?.paidAt && sortedPayments.length === 0 && sortedCredits.length === 0
+  // Preserve full backward compatibility with legacy mark-paid invoices that have no payment ledger rows,
+  // even after a credit note is subsequently issued (so the recorded payment never disappears).
+  const legacyPaidMarkOnly = !!invoice.marks?.paidAt && sortedPayments.length === 0
   if (legacyPaidMarkOnly) {
     paidTotalMinor = originalTotalMinor
   }
@@ -198,7 +199,8 @@ export function calculateInvoiceBalance(invoice: IssuedInvoice, creditNotes: Cre
     ledgerStatus = 'overpaid_guard'
   } else if (signedBalanceMinor === 0n) {
     if (creditedTotalMinor > 0n && paidTotalMinor === 0n) ledgerStatus = 'credited'
-    else ledgerStatus = 'paid'
+    else if (paidTotalMinor > 0n || legacyPaidMarkOnly) ledgerStatus = 'paid'
+    else ledgerStatus = 'issued'
   } else if (paidTotalMinor > 0n) {
     ledgerStatus = 'partially_paid'
   } else {
@@ -318,7 +320,10 @@ export function issueCreditNote(
     number,
     numberText,
     originalInvoiceId: invoice.id,
+    originalVersionId: version.id,
     originalInvoiceNumberText,
+    sender: structuredClone(version.content.sender),
+    recipient: structuredClone(version.content.recipient),
     issuedAt: now,
     issueDate,
     currency,
@@ -455,8 +460,11 @@ const escapeHtml = (text: unknown) =>
 
 /** Render a clean, self-contained printable HTML document for an issued Credit Note. */
 export function creditNoteHtml(creditNote: CreditNote, invoice: IssuedInvoice): string {
-  const version = invoice.versions.find(v => v.id === invoice.currentVersionId) ?? invoice.versions[invoice.versions.length - 1]
-  const c = version.content
+  const version = (creditNote.originalVersionId ? invoice.versions.find(v => v.id === creditNote.originalVersionId) : undefined)
+    ?? invoice.versions.find(v => v.id === invoice.currentVersionId)
+    ?? invoice.versions[invoice.versions.length - 1]
+  const sender = creditNote.sender ?? version.content.sender
+  const recipient = creditNote.recipient ?? version.content.recipient
   const cur = creditNote.currency
   const e = escapeHtml
   const rows = creditNote.lineItems.map(item => {
@@ -480,10 +488,10 @@ td { border-bottom: 1px solid #e1e3e8; padding: 7px 6px; }
 .reason { background: #f6f7f8; border: 1px solid #d5d9df; padding: 10px 12px; margin: 12px 0; font-size: 10pt; }
 </style></head><body>
 <header class="head">
-  <div><div style="font-weight:700">${e(c.sender.name)}</div><div style="white-space:pre-wrap">${e(c.sender.address)}</div></div>
+  <div><div style="font-weight:700">${e(sender.name)}</div><div style="white-space:pre-wrap">${e(sender.address)}</div></div>
   <div class="meta"><div class="doc">Credit Note</div><div class="no">${e(creditNote.numberText)}</div><div>Date: ${e(longDate(creditNote.issueDate))}</div><div>References Invoice: ${e(creditNote.originalInvoiceNumberText)}</div></div>
 </header>
-<div><strong>Credit to:</strong> ${e(c.recipient.name)}<div style="white-space:pre-wrap;color:#474c54">${e(c.recipient.address)}</div></div>
+<div><strong>Credit to:</strong> ${e(recipient.name)}<div style="white-space:pre-wrap;color:#474c54">${e(recipient.address)}</div></div>
 <div class="reason"><strong>Reason:</strong> ${e(creditNote.reason)}</div>
 <table><thead><tr><th>Description</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Credit (${e(cur)})</th></tr></thead><tbody>${rows}</tbody></table>
 <table class="totals">

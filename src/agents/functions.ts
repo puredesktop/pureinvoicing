@@ -14,6 +14,7 @@ import { calculateInvoice, validDate } from '../lib/invoices/calculations'
 import { localToday, newId, supportedCurrencies } from '../lib/invoices/defaults'
 import { libraryExcerpt, libraryRows } from '../lib/invoices/library'
 import { invoiceStanding } from '../lib/invoices/lifecycle'
+import { calculateInvoiceBalance, invoiceCreditNotes } from '../lib/invoices/ledger'
 import { sumMoney } from '../lib/invoices/money'
 import {
   calculateProposal,
@@ -145,9 +146,9 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
 
       for (const invoice of Object.values(store.invoices)) {
         const version = getVersion(store, invoice.id)
-        const standing = invoiceStanding(invoice, today)
-        if (standing.mark === 'paid') continue
-        const calc = calculateInvoice(version.content)
+        const balance = calculateInvoiceBalance(invoice, invoiceCreditNotes(store, invoice.id))
+        const standing = invoiceStanding(invoice, today, balance.ledgerStatus)
+        if (standing.mark === 'paid' || standing.mark === 'credited' || balance.balanceDueMinor === 0n) continue
         const row = {
           id: invoice.id,
           numberText: issuedLabel(store, invoice),
@@ -159,7 +160,8 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
           daysOverdue: standing.daysOverdue,
           daysUntilDue: standing.daysUntilDue,
           currency: version.content.currency,
-          total: calc.total,
+          total: balance.balanceDue,
+          originalTotal: balance.originalTotal,
           sentAt: invoice.marks?.sentAt ?? null,
           openNoteCount: openNotes(invoice).length,
         }
@@ -388,8 +390,8 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
         if (!matchesInvoiceRecipient(version.content.clientId, version.content.recipient.name)) {
           continue
         }
-        const standing = invoiceStanding(inv, today)
-        const calc = calculateInvoice(version.content)
+        const balance = calculateInvoiceBalance(inv, invoiceCreditNotes(store, inv.id))
+        const standing = invoiceStanding(inv, today, balance.ledgerStatus)
         const currency = version.content.currency ?? ''
         const bucket = totalsByCurrency.get(currency) ?? {
           invoiced: [],
@@ -397,11 +399,11 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
           outstanding: [],
           overdue: [],
         }
-        bucket.invoiced.push(calc.total)
-        if (standing.mark === 'paid') bucket.collected.push(calc.total)
-        else {
-          bucket.outstanding.push(calc.total)
-          if (standing.mark === 'overdue') bucket.overdue.push(calc.total)
+        bucket.invoiced.push(balance.originalTotal)
+        if (balance.paidTotalMinor > 0n) bucket.collected.push(balance.paidTotal)
+        if (balance.balanceDueMinor > 0n) {
+          bucket.outstanding.push(balance.balanceDue)
+          if (standing.mark === 'overdue') bucket.overdue.push(balance.balanceDue)
         }
         totalsByCurrency.set(currency, bucket)
 
@@ -413,14 +415,15 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
           standing: standing.mark,
           daysOverdue: standing.daysOverdue,
           currency: version.content.currency,
-          total: calc.total,
+          total: balance.originalTotal,
+          balanceDue: balance.balanceDue,
           reference: version.content.reference,
           sentAt: inv.marks?.sentAt ?? null,
-          paidAt: inv.marks?.paidAt ?? null,
+          paidAt: balance.latestPaymentDate ?? inv.marks?.paidAt ?? null,
           paidReference: inv.marks?.paidReference ?? null,
         }
         if (standing.mark === 'overdue') overdue.push(item)
-        else if (standing.mark === 'paid') paid.push(item)
+        else if (standing.mark === 'paid' || standing.mark === 'credited') paid.push(item)
         else open.push(item)
       }
 
@@ -608,17 +611,17 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
         if (currencyFilter && cur !== currencyFilter) continue
 
         const state = getState(cur)
-        const total = calculateInvoice(content).total
-        const standing = invoiceStanding(inv, asOf)
+        const balance = calculateInvoiceBalance(inv, invoiceCreditNotes(store, inv.id))
+        const standing = invoiceStanding(inv, asOf, balance.ledgerStatus)
         const label = issuedLabel(store, inv)
 
-        if (standing.mark === 'paid') {
-          if (inv.marks?.paidAt && inv.marks.paidAt >= paidSince && inv.marks.paidAt <= asOf) {
-            state.recentPaidAmounts.push(total)
+        if (balance.balanceDueMinor === 0n) {
+          if (balance.paidTotalMinor > 0n && balance.latestPaymentDate && balance.latestPaymentDate >= paidSince && balance.latestPaymentDate <= asOf) {
+            state.recentPaidAmounts.push(balance.paidTotal)
             state.recentPaidCount += 1
           }
-          if (inv.marks?.paidAt && content.invoiceDate) {
-            state.paidDays.push(daysBetween(content.invoiceDate, inv.marks.paidAt))
+          if (balance.ledgerStatus === 'paid' && balance.latestPaymentDate && content.invoiceDate) {
+            state.paidDays.push(daysBetween(content.invoiceDate, balance.latestPaymentDate))
           }
           continue
         }
@@ -629,7 +632,7 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
         else if (standing.daysOverdue > 30) key = 'days_31_60'
         else if (standing.daysOverdue > 0) key = 'days_1_30'
 
-        state.buckets[key].amounts.push(total)
+        state.buckets[key].amounts.push(balance.balanceDue)
         state.buckets[key].labels.push(label)
 
         const debtorKey = content.clientId ?? `name:${content.recipient.name.trim().toLocaleLowerCase()}`
@@ -641,10 +644,10 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
           maxDaysOverdue: 0,
           openCount: 0,
         }
-        debtor.outstanding.push(total)
+        debtor.outstanding.push(balance.balanceDue)
         debtor.openCount += 1
         if (standing.daysOverdue > 0) {
-          debtor.overdue.push(total)
+          debtor.overdue.push(balance.balanceDue)
           debtor.maxDaysOverdue = Math.max(debtor.maxDaysOverdue, standing.daysOverdue)
         }
         state.debtors.set(debtorKey, debtor)
@@ -1134,20 +1137,22 @@ export const PUREINVOICING_FUNCTIONS: readonly AppFunctionDefinition<InvoicingAg
 
       for (const inv of Object.values(store.invoices)) {
         const version = getVersion(store, inv.id)
-        const standing = invoiceStanding(inv, today)
-        const total = calculateInvoice(version.content).total
+        const balance = calculateInvoiceBalance(inv, invoiceCreditNotes(store, inv.id))
+        const standing = invoiceStanding(inv, today, balance.ledgerStatus)
+        const total = balance.balanceDue
         const numberText = issuedLabel(store, inv)
         const correction = Object.values(store.drafts).find(d => d.correctionOf === inv.id)
 
-        if (standing.mark === 'paid') {
-          if (!inv.marks?.paidReference?.trim()) {
+        if (standing.mark === 'credited' || balance.balanceDueMinor === 0n) {
+          const hasPaymentRef = !!inv.marks?.paidReference?.trim() || balance.payments.some(p => !!p.reference?.trim())
+          if (standing.mark === 'paid' && !hasPaymentRef) {
             paidWithoutReference.push({
               id: inv.id,
               numberText,
               recipient: version.content.recipient.name,
-              paidAt: inv.marks?.paidAt ?? null,
+              paidAt: balance.latestPaymentDate ?? inv.marks?.paidAt ?? null,
               currency: version.content.currency,
-              total,
+              total: balance.paidTotal,
             })
           }
           continue

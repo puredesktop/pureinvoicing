@@ -1,6 +1,7 @@
 import { readRetainedAsset } from './assets'
 import { calculateInvoice } from './calculations'
 import { newId } from './defaults'
+import { invoiceCreditNotes } from './ledger'
 import { renderInvoice } from './rendering'
 import type { InvoiceRepository } from './repository'
 import type { FinalizationAction, InvoiceStore, PublicationReceipt } from './types'
@@ -14,6 +15,13 @@ function proposal(store: InvoiceStore, draftId: string, action: FinalizationActi
   if (action.kind === 'publishCorrection' && !action.changeNote.trim()) throw new Error('A correction requires a change note.')
   const previous = draft.correctionOf ? getVersion(store, draft.correctionOf) : undefined
   if (previous && previous.id !== draft.source?.versionId) throw new Error('The current issued version changed. Start a fresh correction.')
+  if (draft.correctionOf && previous) {
+    const targetInvoice = getIssued(store, draft.correctionOf)
+    const hasLedgerEntries = (targetInvoice.payments?.length ?? 0) > 0 || invoiceCreditNotes(store, draft.correctionOf).length > 0
+    if (hasLedgerEntries && draft.content.currency !== previous.content.currency) {
+      throw new Error('Cannot change currency on a correction once payments or credit notes have been recorded against this invoice.')
+    }
+  }
   const number = draft.correctionOf ? getIssued(store, draft.correctionOf).number
     : action.kind === 'registerHistorical' ? action.originalNumber : nextAvailableNumber(store.sequence)
   if (!draft.correctionOf) reserveNumber(store, number, action.kind === 'registerHistorical')

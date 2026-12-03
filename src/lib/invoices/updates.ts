@@ -133,10 +133,10 @@ export function applyDefaults(store: InvoiceStore, draftId: string, sources: Def
       case 'businessIdentity': { const { defaultPaymentInstructions: _, defaultTermsDays: _t, sepaIban: _i, sepaBic: _b, sepaBeneficiary: _n, defaultPaymentLinkUrl: _u, ...sender } = store.business; content.sender = structuredClone(sender); break }
       case 'paymentInstructions': {
         content.paymentInstructions = store.business.defaultPaymentInstructions
-        if (store.business.sepaIban) content.sepaIban = store.business.sepaIban
-        if (store.business.sepaBic) content.sepaBic = store.business.sepaBic
-        if (store.business.sepaBeneficiary) content.sepaBeneficiary = store.business.sepaBeneficiary
-        if (store.business.defaultPaymentLinkUrl) content.paymentLinkUrl = store.business.defaultPaymentLinkUrl
+        if (store.business.sepaIban) content.sepaIban = store.business.sepaIban; else delete content.sepaIban
+        if (store.business.sepaBic) content.sepaBic = store.business.sepaBic; else delete content.sepaBic
+        if (store.business.sepaBeneficiary) content.sepaBeneficiary = store.business.sepaBeneficiary; else delete content.sepaBeneficiary
+        if (store.business.defaultPaymentLinkUrl) content.paymentLinkUrl = store.business.defaultPaymentLinkUrl; else delete content.paymentLinkUrl
         break
       }
       case 'template': content.presentation = structuredClone(store.template); break

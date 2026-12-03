@@ -297,7 +297,12 @@ export function encodeQrMatrix(text: string): QrMatrix {
   }
   for (const r of spec.align) {
     for (const c of spec.align) {
-      if (isFunction[r][c]) continue
+      // Skip only the three finder-pattern corners; alignment patterns centered on timing lines (v7+) MUST be drawn.
+      const overlapsFinder =
+        (r <= 8 && c <= 8) ||
+        (r <= 8 && c >= size - 8) ||
+        (r >= size - 8 && c <= 8)
+      if (overlapsFinder) continue
       drawAlign(r, c)
     }
   }

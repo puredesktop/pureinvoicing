@@ -4,6 +4,8 @@ import {
   saveRecurringSchedule,
   stageDueDrafts,
   toggleRecurringSchedule,
+  updateRecurringSchedule,
+  type RecurringSchedulePatch,
   type SaveRecurringScheduleInput,
   type StageDueDraftsOptions,
 } from './recurring'
@@ -18,6 +20,14 @@ export function createRecurringCommands(repository: InvoiceRepository) {
         return saved.store
       })
       return { schedule: saved!.schedule, saveStatus: 'saved' as const }
+    },
+    async updateRecurringSchedule(args: { scheduleId: string; patch: RecurringSchedulePatch }) {
+      let updated: ReturnType<typeof updateRecurringSchedule> | undefined
+      await repository.transact(store => {
+        updated = updateRecurringSchedule(store, args.scheduleId, args.patch)
+        return updated.store
+      })
+      return { schedule: updated!.schedule, saveStatus: 'saved' as const }
     },
     async toggleRecurringSchedule(args: { scheduleId: string; status?: RecurringScheduleStatus }) {
       let toggled: ReturnType<typeof toggleRecurringSchedule> | undefined

@@ -3,6 +3,7 @@ import { InvoiceRepository } from './repository'
 import { invoiceDetails, searchClients, searchInvoices, workspaceState } from './queries'
 import * as updates from './updates'
 import { applyMark, invoiceStanding, type MarkRequest } from './lifecycle'
+import { calculateInvoiceBalance, invoiceCreditNotes } from './ledger'
 import { localToday } from './defaults'
 import { addInvoiceNote, linkDocument, unlinkDocument, updateInvoiceNote, type DocumentOwner } from './annotations'
 import type { LinkedDocument } from './types'
@@ -81,9 +82,23 @@ export function createInvoiceCommands(repository: InvoiceRepository) {
     },
     /** Sent and paid are marks the person sets; issued content never changes. */
     async markInvoice(args: { invoiceId: string; mark: MarkRequest }) {
-      const store = await repository.transact(s => applyMark(s, args.invoiceId, args.mark))
+      const store = await repository.transact(s => {
+        const current = Object.hasOwn(s.invoices, args.invoiceId) ? s.invoices[args.invoiceId] : undefined
+        if (current) {
+          const hasLedgerPayments = (current.payments?.length ?? 0) > 0
+          const hasCreditNotes = invoiceCreditNotes(s, current.id).length > 0
+          if (args.mark.kind === 'paid' && (hasLedgerPayments || hasCreditNotes)) {
+            throw new Error('This invoice has partial payments or credit notes. Use recordPartialPayment to settle the remaining balance instead of setting a legacy paid mark.')
+          }
+          if (args.mark.kind === 'clear' && args.mark.which === 'paid' && hasLedgerPayments) {
+            throw new Error('Cannot clear paid status on an invoice settled with immutable payment ledger entries.')
+          }
+        }
+        return applyMark(s, args.invoiceId, args.mark)
+      })
       const invoice = store.invoices[args.invoiceId]
-      return { invoiceId: invoice.id, numberText: updates.issuedLabel(store, invoice), marks: invoice.marks ?? null, standing: invoiceStanding(invoice), saveStatus: 'saved' }
+      const balance = calculateInvoiceBalance(invoice, invoiceCreditNotes(store, invoice.id))
+      return { invoiceId: invoice.id, numberText: updates.issuedLabel(store, invoice), marks: invoice.marks ?? null, standing: invoiceStanding(invoice, localToday(), balance.ledgerStatus), saveStatus: 'saved' }
     },
     /** A working note on an issued invoice (never printed), e.g. a follow-up to do. */
     async addInvoiceNote(args: { invoiceId: string; text: string }) {

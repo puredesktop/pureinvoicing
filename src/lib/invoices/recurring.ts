@@ -119,6 +119,8 @@ export function dueSchedules(store: InvoiceStore, today: string = localToday()):
 
 export interface SaveRecurringScheduleInput {
   id?: string
+  /** When 'update', refuses to recreate a schedule that was deleted in another copy. */
+  mode?: 'create' | 'update'
   title: string
   clientId?: string
   recipient: Party
@@ -133,6 +135,8 @@ export interface SaveRecurringScheduleInput {
   paymentLinkUrl?: string
   status?: RecurringScheduleStatus
 }
+
+export type RecurringSchedulePatch = Partial<Omit<SaveRecurringScheduleInput, 'id' | 'mode'>>
 
 export function saveRecurringSchedule(
   store: InvoiceStore,
@@ -161,6 +165,9 @@ export function saveRecurringSchedule(
 
   const id = input.id ?? newId()
   const existing = store.recurringSchedules?.[id]
+  if (input.mode === 'update' && !existing) {
+    throw new Error('Recurring schedule was deleted in another window and cannot be updated.')
+  }
   const schedule: RecurringSchedule = {
     id,
     title,
@@ -177,6 +184,7 @@ export function saveRecurringSchedule(
     ...(linkCheck.url ? { paymentLinkUrl: linkCheck.url } : {}),
     status: input.status ?? existing?.status ?? 'active',
     stagedDraftIds: existing?.stagedDraftIds ?? [],
+    ...(existing?.stagedRunDates ? { stagedRunDates: existing.stagedRunDates } : {}),
     ...(existing?.lastStagedAt ? { lastStagedAt: existing.lastStagedAt } : {}),
     ...(existing?.lastRunDate ? { lastRunDate: existing.lastRunDate } : {}),
     createdAt: existing?.createdAt ?? now,
@@ -189,6 +197,41 @@ export function saveRecurringSchedule(
     },
     schedule,
   }
+}
+
+/**
+ * Patch only changed fields onto the latest persisted recurring schedule.
+ * Preserves concurrent updates (e.g. `nextRunDate` advanced by another copy) and refuses to recreate deleted schedules.
+ */
+export function updateRecurringSchedule(
+  store: InvoiceStore,
+  scheduleId: string,
+  patch: RecurringSchedulePatch,
+  now: string = new Date().toISOString(),
+): { store: InvoiceStore; schedule: RecurringSchedule } {
+  const existing = store.recurringSchedules?.[scheduleId]
+  if (!existing) throw new Error('Recurring schedule was deleted in another window and cannot be updated.')
+  return saveRecurringSchedule(
+    store,
+    {
+      id: existing.id,
+      mode: 'update',
+      title: patch.title !== undefined ? patch.title : existing.title,
+      clientId: patch.clientId !== undefined ? patch.clientId : existing.clientId,
+      recipient: patch.recipient !== undefined ? patch.recipient : existing.recipient,
+      currency: patch.currency !== undefined ? patch.currency : existing.currency,
+      lineItems: patch.lineItems !== undefined ? patch.lineItems : existing.lineItems,
+      cadence: patch.cadence !== undefined ? patch.cadence : existing.cadence,
+      startDate: patch.startDate !== undefined ? patch.startDate : existing.startDate,
+      nextRunDate: patch.nextRunDate !== undefined ? patch.nextRunDate : existing.nextRunDate,
+      termsDays: patch.termsDays !== undefined ? patch.termsDays : existing.termsDays,
+      notes: patch.notes !== undefined ? patch.notes : existing.notes,
+      paymentInstructions: patch.paymentInstructions !== undefined ? patch.paymentInstructions : existing.paymentInstructions,
+      paymentLinkUrl: patch.paymentLinkUrl !== undefined ? patch.paymentLinkUrl : existing.paymentLinkUrl,
+      status: patch.status !== undefined ? patch.status : existing.status,
+    },
+    now,
+  )
 }
 
 export function toggleRecurringSchedule(
@@ -224,6 +267,8 @@ export interface StageDueDraftsOptions {
   now?: string
   /** If true, catch up all missed periods <= today (capped at maxPerSchedule). Default false stages one run per due schedule. */
   catchUp?: boolean
+  /** Explicitly allow restaging a previously processed billing date (replacement draft). */
+  allowRestage?: boolean
   maxPerSchedule?: number
   idFactory?: () => string
 }
@@ -269,12 +314,14 @@ export function stageDueDrafts(
     const anchorDay = parseIsoDay(schedule.startDate)[2]
     let cursor = schedule.nextRunDate
     const addedIds: string[] = []
+    const seenDates = new Set<string>(schedule.stagedRunDates ?? [])
     let lastRunDate = schedule.lastRunDate
 
     for (let runs = 0; runs < maxPerSchedule && cursor <= today; runs++) {
-      // Idempotency guard: do not duplicate if a draft for the same schedule + date already exists.
-      const duplicate = Object.values(drafts).find(d => d.sourceScheduleId === schedule.id && d.scheduledForDate === cursor)
-      if (!duplicate) {
+      // Idempotency guard: do not duplicate if a draft already exists OR this billing date was previously staged (even after issue).
+      const duplicateDraft = Object.values(drafts).find(d => d.sourceScheduleId === schedule.id && d.scheduledForDate === cursor)
+      const previouslyStaged = !options.allowRestage && seenDates.has(cursor)
+      if (!duplicateDraft && !previouslyStaged) {
         const draftId = makeId()
         const paymentLinkUrl = schedule.paymentLinkUrl ?? defaultPaymentLinkUrl
         const content: InvoiceContent = {
@@ -308,6 +355,7 @@ export function stageDueDrafts(
         drafts[draftId] = draft
         stagedDrafts.push(draft)
         addedIds.push(draftId)
+        seenDates.add(cursor)
       }
       lastRunDate = cursor
       cursor = advanceScheduleDate(cursor, schedule.cadence, anchorDay)
@@ -317,7 +365,8 @@ export function stageDueDrafts(
       ...schedule,
       nextRunDate: cursor,
       stagedDraftIds: [...schedule.stagedDraftIds, ...addedIds],
-      lastStagedAt: now,
+      stagedRunDates: [...seenDates].sort(),
+      lastStagedAt: addedIds.length > 0 ? now : schedule.lastStagedAt,
       lastRunDate,
       updatedAt: now,
     }

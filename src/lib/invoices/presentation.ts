@@ -73,9 +73,11 @@ export function invoiceHtml(content: InvoiceContent, label: string, logoDataUrl?
 
   const payableAmount = ledger ? ledger.balanceDue : totals.total
   const hasLedgerRows = !!ledger && (ledger.creditNotes.length > 0 || ledger.payments.length > 0)
+  const balanceChanged = !!ledger && (ledger.paidTotalMinor > 0n || ledger.creditedTotalMinor > 0n)
   const sepaQr = (!ledger || ledger.balanceDueMinor > 0n) ? buildInvoiceSepaQr(content, label, payableAmount, 108) : null
   const payLink = buildPaymentLinkQr(content.paymentLinkUrl, 96)
-  const showOnlinePay = payLink.validation.valid && !!payLink.validation.url && (!ledger || ledger.balanceDueMinor > 0n)
+  // Do not embed a fixed-amount hosted payment link once partial payments or credit notes reduce the balance.
+  const showOnlinePay = payLink.validation.valid && !!payLink.validation.url && !balanceChanged && (!ledger || ledger.balanceDueMinor > 0n)
 
   const ledgerBlock = hasLedgerRows && ledger ? `
 <section class="ledger">

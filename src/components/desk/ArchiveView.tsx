@@ -33,6 +33,7 @@ const paymentTarget = (row: ArchiveRow): PaymentTarget => ({
   currency: row.currency ?? undefined,
   dueDate: row.dueDate ?? undefined,
   marks: row.marks ?? undefined,
+  legacyPaidMarkOnly: row.legacyPaidMarkOnly,
 })
 
 /** The archive: places and money in the rail, the list in the middle, one primary action. */

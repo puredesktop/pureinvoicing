@@ -68,13 +68,14 @@ export function IssuedView({ product: p, store, disabled, compact = false }: { p
   const label = p.label
   const versionIndex = invoice.versions.findIndex(candidate => candidate.id === version.id) + 1
 
-  const sepaQr = balance.balanceDueMinor > 0n ? buildInvoiceSepaQr(c, label, balance.balanceDue, 128) : null
-  const payLink = buildPaymentLinkQr(c.paymentLinkUrl, 108)
-  const hasInvalidPaymentLink = !!c.paymentLinkUrl?.trim() && !payLink.validation.valid
+  const balanceChanged = balance.paidTotalMinor > 0n || balance.creditedTotalMinor > 0n
+  const sepaQr = !superseded && balance.balanceDueMinor > 0n ? buildInvoiceSepaQr(c, label, balance.balanceDue, 128) : null
+  const payLink = !superseded ? buildPaymentLinkQr(c.paymentLinkUrl, 108) : { validation: { valid: true, url: null, provider: 'hosted' as const, label: 'Pay Online', host: null }, svg: null }
+  const hasInvalidPaymentLink = !superseded && !!c.paymentLinkUrl?.trim() && !payLink.validation.valid
 
   let fallbackHtml: string | null = null
   if (!p.preview?.pages?.length && typeof invoiceHtml === 'function') {
-    try { fallbackHtml = invoiceHtml(c, label, undefined, balance) } catch { fallbackHtml = null }
+    try { fallbackHtml = invoiceHtml(c, label, undefined, superseded ? undefined : balance) } catch { fallbackHtml = null }
   }
 
   const submitMark = () => {
@@ -288,7 +289,14 @@ export function IssuedView({ product: p, store, disabled, compact = false }: { p
               {sepaQr?.ok ? <Chip $tone="ok">EPC069-12</Chip> : null}
             </SecHead>
 
-            {balance.balanceDueMinor === 0n ? (
+            {superseded ? (
+              <Callout $tone="info" style={{ alignItems: 'center' }}>
+                <Icon.info />
+                <span>Live payment QR and links are shown only on the current version so earlier details are never paid by mistake.</span>
+                <span className="sp" />
+                <Btn $sm onClick={() => p.selectVersion(invoice.currentVersionId)}>View current version</Btn>
+              </Callout>
+            ) : balance.balanceDueMinor === 0n ? (
               <Hint>Nothing left to pay, so the payment QR and the online payment link are hidden.</Hint>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -325,7 +333,7 @@ export function IssuedView({ product: p, store, disabled, compact = false }: { p
                   <Hint>A SEPA QR appears on EUR invoices once a valid IBAN is set in Business → Payment details.</Hint>
                 )}
 
-                {payLink.validation.valid && payLink.validation.url ? (
+                {payLink.validation.valid && payLink.validation.url && !balanceChanged ? (
                   <PayCard>
                     {payLink.svg ? <QrFrame role="img" aria-label={`${payLink.validation.label} QR code`} dangerouslySetInnerHTML={{ __html: payLink.svg }} /> : null}
                     <div className="body">
@@ -346,6 +354,11 @@ export function IssuedView({ product: p, store, disabled, compact = false }: { p
                       </div>
                     </div>
                   </PayCard>
+                ) : payLink.validation.valid && payLink.validation.url && balanceChanged ? (
+                  <Callout $tone="info" style={{ alignItems: 'center' }}>
+                    <Icon.info />
+                    <span><b>Original payment link hidden:</b> the balance changed from <Mono>{formatMoney(balance.originalTotal, c.currency)}</Mono> to <Mono>{formatMoney(balance.balanceDue, c.currency)}</Mono>, so a fixed-amount link could overcharge. Use the updated SEPA QR or record a manual payment.</span>
+                  </Callout>
                 ) : hasInvalidPaymentLink ? (
                   <Callout $tone="bad" style={{ alignItems: 'center' }}>
                     <Icon.warn />

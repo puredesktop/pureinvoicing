@@ -10,7 +10,7 @@ import { applyContentPatch, issuedLabel, provisionalLabel } from '../lib/invoice
 import { archiveStats } from '../lib/invoices/stats'
 import type { MarkRequest } from '../lib/invoices/lifecycle'
 import type { IssueCreditNoteInput, RecordPartialPaymentInput } from '../lib/invoices/ledger'
-import { dueSchedules, type SaveRecurringScheduleInput, type StageDueDraftsOptions } from '../lib/invoices/recurring'
+import { dueSchedules, type RecurringSchedulePatch, type SaveRecurringScheduleInput, type StageDueDraftsOptions } from '../lib/invoices/recurring'
 import type { RecurringScheduleStatus } from '../lib/invoices/types'
 import { chooseDocumentFile, chooseImportFile, openLinkedDocument, toggleAgentDrawer } from '../bridge/platformBridge'
 import type { ImportPreview, ImportSource } from '../lib/invoices/importCommands'
@@ -134,6 +134,10 @@ export function useInvoiceProduct(settings: AppSettings, store: InvoiceStore, re
       const r = await invoiceCommands.saveRecurringSchedule(input)
       setMessage(`Saved recurring schedule “${r.schedule.title}”. Drafts are staged for review — never auto-sent.`)
       await navigation.updateNavigation({ destination: 'recurring', selectedScheduleId: r.schedule.id })
+    }),
+    updateRecurringSchedule: (scheduleId: string, patch: RecurringSchedulePatch) => run(async () => {
+      const r = await invoiceCommands.updateRecurringSchedule({ scheduleId, patch })
+      setMessage(`Updated recurring schedule “${r.schedule.title}”.`)
     }),
     toggleRecurringSchedule: (scheduleId: string, status?: RecurringScheduleStatus) => run(async () => {
       const r = await invoiceCommands.toggleRecurringSchedule({ scheduleId, status })

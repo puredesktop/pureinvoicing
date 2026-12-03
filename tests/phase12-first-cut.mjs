@@ -37,13 +37,14 @@ try {
   const load = name => import(pathToFileURL(join(dir, `src/lib/invoices/${name}.js`)).href)
   const { emptyStore } = await load('defaults')
   const { parseStore, assertForwardTransition } = await load('parse')
-  const { advanceScheduleDate, previewUpcomingDates, saveRecurringSchedule, toggleRecurringSchedule, deleteRecurringSchedule, stageDueDrafts, scheduleDueState } = await load('recurring')
+  const { advanceScheduleDate, previewUpcomingDates, saveRecurringSchedule, updateRecurringSchedule, toggleRecurringSchedule, deleteRecurringSchedule, stageDueDrafts, scheduleDueState } = await load('recurring')
   const { calculateInvoiceBalance, issueCreditNote, recordPartialPayment, invoiceCreditNotes, creditNoteHtml } = await load('ledger')
   const { encodeQrMatrix, renderQrSvg } = await load('qrCode')
   const { validateIban, validateBic, buildEpcSepaPayload, buildInvoiceSepaQr } = await load('epcSepa')
   const { validatePaymentLinkUrl, buildPaymentLinkQr } = await load('paymentLinks')
   const { invoiceHtml } = await load('presentation')
   const { invoicingShare } = await load('moneyShare')
+  const { applyDefaults, createDraft, updateBusiness } = await load('updates')
 
   // ---------------------------------------------------------------------------
   // 1. Recurring Draft Schedules (Human-Reviewed Drafts ONLY — NEVER Auto-Sent)
@@ -169,11 +170,22 @@ try {
   assert.equal(staged2.stagedDrafts[0].scheduledForDate, '2026-02-28')
   assert.equal(store.recurringSchedules['sched-monthly'].nextRunDate, '2026-03-31')
 
-  // Toggle pause / resume & delete
+  // Toggle pause / resume, partial update preserving concurrent nextRunDate, deleted schedule guard & restage guard
+  const patchedSched = updateRecurringSchedule(store, 'sched-monthly', { notes: 'Updated note only' }, '2026-03-01T00:00:00Z')
+  assert.equal(patchedSched.schedule.nextRunDate, '2026-03-31', 'partial patch must preserve advanced nextRunDate')
+  store = patchedSched.store
+
+  // Setting nextRunDate back to an already-staged date after its draft was removed must NOT restage duplicate
+  const withoutDraft = { ...store, drafts: {} }
+  const rewound = updateRecurringSchedule(withoutDraft, 'sched-monthly', { nextRunDate: '2026-01-31' }, '2026-03-01T00:01:00Z').store
+  const restageAttempt = stageDueDrafts(rewound, { scheduleId: 'sched-monthly', today: '2026-01-31', now: '2026-03-01T00:02:00Z' })
+  assert.equal(restageAttempt.stagedDrafts.length, 0, 'previously staged run date must not restage after draft removal/issuance')
+
   store = toggleRecurringSchedule(store, 'sched-monthly', 'paused', '2026-03-01T00:00:00Z').store
   assert.equal(stageDueDrafts(store, { today: '2026-03-31', now: '2026-03-31T09:00:00Z' }).stagedDrafts.length, 0)
   store = deleteRecurringSchedule(store, 'sched-annual')
   assert.equal(store.recurringSchedules['sched-annual'], undefined)
+  assert.throws(() => updateRecurringSchedule(store, 'sched-annual', { title: 'Zombie' }), /deleted in another window/i)
   store = parseStore(store)
 
   // ---------------------------------------------------------------------------
@@ -355,6 +367,57 @@ try {
   assert.equal(cnRefund.balance.signedBalance, '-50.00')
   assert.equal(cnRefund.balance.balanceDue, '0.00')
 
+  // Legacy Paid mark preserved when a credit note is subsequently issued (moves to overpaid_guard, not reopened as owed)
+  const legacyPaidInv = {
+    ...structuredClone(issuedInvoice),
+    id: 'inv-legacy-paid',
+    number: 11,
+    numberText: 'INV-2026-011',
+    marks: { paidAt: '2026-10-05', paidReference: 'LEGACY-WIRE' },
+    versions: [{ id: 'v11', issuedAt: '2026-10-01T10:00:00Z', content: { ...issuedContent, lineItems: [{ description: 'Work', quantity: 1, unitPrice: 100 }] } }],
+    currentVersionId: 'v11',
+  }
+  const legacyStore = parseStore({
+    ...store,
+    sequence: { ...store.sequence, nextNumber: 12, reservedNumbers: [9, 10, 11] },
+    invoices: { ...store.invoices, 'inv-legacy-paid': legacyPaidInv },
+  })
+  const legacyCredit = issueCreditNote(legacyStore, {
+    originalInvoiceId: 'inv-legacy-paid',
+    reason: 'Post-settlement adjustment',
+    issueDate: '2026-10-12',
+    lineItems: [{ description: 'Adjustment', quantity: 1, unitPrice: 20 }],
+  }, '2026-10-12T10:00:00Z')
+  assert.equal(legacyCredit.balance.paidTotal, '100.00')
+  assert.equal(legacyCredit.balance.creditedTotal, '20.00')
+  assert.equal(legacyCredit.balance.ledgerStatus, 'overpaid_guard')
+  assert.equal(legacyCredit.balance.overpaidAmount, '20.00')
+
+  // Credit note freezes parties at issuance even if a later correction updates the recipient on the invoice
+  const mutatedRecipientInv = {
+    ...legacyCredit.store.invoices['inv-legacy-paid'],
+    versions: [
+      ...legacyCredit.store.invoices['inv-legacy-paid'].versions,
+      {
+        id: 'v11-corr',
+        issuedAt: '2026-10-15T10:00:00Z',
+        content: { ...legacyPaidInv.versions[0].content, recipient: { name: 'Renamed Corp', address: 'New Street' } },
+      },
+    ],
+    currentVersionId: 'v11-corr',
+  }
+  const frozenCnHtml = creditNoteHtml(legacyCredit.creditNote, mutatedRecipientInv)
+  assert.match(frozenCnHtml, /Nordic Bio AB/)
+  assert.doesNotMatch(frozenCnHtml, /Renamed Corp/)
+
+  // Applying payment defaults clears retired SEPA IBAN / payment link fields on older drafts
+  let defStore = createDraft(store, undefined, undefined, 'd-defaults', '2026-10-01T10:00:00Z', '2026-10-01')
+  assert.equal(defStore.drafts['d-defaults'].content.sepaIban, 'DE89370400440532013000')
+  defStore = updateBusiness(defStore, { sepaIban: '', defaultPaymentLinkUrl: '' })
+  defStore = applyDefaults(defStore, 'd-defaults', ['paymentInstructions'])
+  assert.equal(defStore.drafts['d-defaults'].content.sepaIban, undefined)
+  assert.equal(defStore.drafts['d-defaults'].content.paymentLinkUrl, undefined)
+
   // ---------------------------------------------------------------------------
   // 3. Pure-JS SVG QR Code, EPC069-12 SEPA Payload, IBAN Mod-97 & Payment Links
   // ---------------------------------------------------------------------------
@@ -415,11 +478,26 @@ try {
   // Timing pattern alternates
   assert.equal(matrix.modules[6][8], true)
   assert.equal(matrix.modules[6][9], false)
+  // Version 7+ (e.g. 110-byte payload) MUST draw alignment patterns centered on timing lines (6, 22) and (22, 6)!
+  const v7Matrix = encodeQrMatrix('https://buy.stripe.com/test_' + 'x'.repeat(85))
+  assert.equal(v7Matrix.version, 7)
+  for (const [cr, cc] of [[6, 22], [22, 6], [22, 22], [22, 38], [38, 22], [38, 38]]) {
+    assert.equal(v7Matrix.modules[cr][cc], true, `alignment center (${cr},${cc}) must be dark`)
+    assert.equal(v7Matrix.modules[cr - 1][cc - 1], false, `alignment inner ring (${cr - 1},${cc - 1}) must be light`)
+    assert.equal(v7Matrix.modules[cr - 2][cc - 2], true, `alignment outer ring (${cr - 2},${cc - 2}) must be dark`)
+  }
   // Long 320-byte payload (near EPC069-12 331-byte max) encodes cleanly at Version <= 15
   const longQr = renderQrSvg('BCD\n002\n1\nSCT\nCOBADEFFXXX\n' + 'A'.repeat(60) + '\nDE89370400440532013000\nEUR9999.99\n\n\n' + 'R'.repeat(130))
   assert.match(longQr, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/)
   assert.match(longQr, /<path fill="#111111" d="M/)
   assert.doesNotMatch(longQr, /https?:\/\/.*qr/i, 'QR generator must be 100% offline with zero external image APIs')
+
+  // Extra-long (>412 byte) valid HTTPS URL falls back gracefully to clickable link with null QR
+  const hugeUrl = 'https://checkout.stripe.com/c/pay/' + 'a'.repeat(450)
+  const hugeQr = buildPaymentLinkQr(hugeUrl)
+  assert.equal(hugeQr.validation.valid, true)
+  assert.equal(hugeQr.validation.url, hugeUrl)
+  assert.equal(hugeQr.svg, null)
 
   // Payment Link URL Sanitization
   const stripeLink = validatePaymentLinkUrl('https://buy.stripe.com/test_abc123')
@@ -450,14 +528,20 @@ try {
   assert.equal(buildPaymentLinkQr('javascript:alert(1)').svg, null)
   assert.match(buildPaymentLinkQr('https://buy.stripe.com/test_abc123').svg, /^<svg /)
 
-  // invoiceHtml embeds inline EPC-SEPA SVG QR, Stripe Pay Online link, and ledger statement — never unsafe URLs!
-  const htmlWithQr = invoiceHtml(issuedContent, 'INV-2026-009', undefined, pmt1.balance)
-  assert.match(htmlWithQr, /SEPA Credit Transfer \(EPC QR\)/)
-  assert.match(htmlWithQr, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/)
-  assert.match(htmlWithQr, /Pay Online with Stripe/)
-  assert.match(htmlWithQr, /href="https:\/\/buy\.stripe\.com\/test_inv9"/)
-  assert.match(htmlWithQr, /Account Statement &amp; Audit Trail/)
-  assert.match(htmlWithQr, /E2E-SEPA-001/)
+  // invoiceHtml embeds inline EPC-SEPA SVG QR and Stripe Pay Online link on full-balance invoice
+  const htmlFullBalance = invoiceHtml(issuedContent, 'INV-2026-009')
+  assert.match(htmlFullBalance, /SEPA Credit Transfer \(EPC QR\)/)
+  assert.match(htmlFullBalance, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/)
+  assert.match(htmlFullBalance, /Pay Online with Stripe/)
+  assert.match(htmlFullBalance, /href="https:\/\/buy\.stripe\.com\/test_inv9"/)
+
+  // Once a partial payment reduces the balance, invoiceHtml keeps the updated SEPA QR + audit trail and hides the fixed-amount link
+  const htmlPartial = invoiceHtml(issuedContent, 'INV-2026-009', undefined, pmt1.balance)
+  assert.match(htmlPartial, /SEPA Credit Transfer \(EPC QR\)/)
+  assert.match(htmlPartial, /EUR834\.46/)
+  assert.match(htmlPartial, /Account Statement &amp; Audit Trail/)
+  assert.match(htmlPartial, /E2E-SEPA-001/)
+  assert.doesNotMatch(htmlPartial, /href="https:\/\/buy\.stripe\.com\/test_inv9"/)
 
   const htmlUnsafeBlocked = invoiceHtml({ ...issuedContent, paymentLinkUrl: 'javascript:alert(1)' }, 'INV-2026-009')
   assert.doesNotMatch(htmlUnsafeBlocked, /javascript:/i)

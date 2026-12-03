@@ -36,7 +36,8 @@ export function PaymentDialog({ target, disabled, onSave, onRecordPayment, onClo
   onRecordPayment?: (input: RecordPartialPaymentInput) => void
   onClose: () => void
 }): React.ReactElement {
-  const editingLegacy = !!target.marks?.paidAt && target.legacyPaidMarkOnly !== false && !onRecordPayment
+  // Select legacy mark-edit mode strictly from the invoice's payment state so pre-upgrade Paid marks remain editable/clearable.
+  const editingLegacy = !!target.marks?.paidAt && target.legacyPaidMarkOnly === true
   const useLedgerMode = !!onRecordPayment && !editingLegacy
   const balanceDue = target.balanceDue ?? target.total
   const precision = currencyPrecision(target.currency ?? null)

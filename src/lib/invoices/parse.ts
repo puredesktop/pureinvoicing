@@ -300,6 +300,9 @@ function creditNotesAndRecurring(value: Record<string, unknown>): void {
       for (const field of ['numberText', 'originalInvoiceId', 'originalInvoiceNumberText', 'issuedAt', 'issueDate', 'currency', 'reason', 'subtotal', 'tax', 'total']) {
         text(cn[field], `${path}.${field}`)
       }
+      optionalText(cn.originalVersionId, `${path}.originalVersionId`)
+      if (cn.sender !== undefined) party(cn.sender, `${path}.sender`)
+      if (cn.recipient !== undefined) party(cn.recipient, `${path}.recipient`)
       requireValue(cn.immutable === true, `${path}.immutable`)
       requireValue(object(value.invoices) && Object.hasOwn(value.invoices, String(cn.originalInvoiceId)), `${path}.originalInvoiceId`)
       requireValue(Array.isArray(cn.lineItems) && cn.lineItems.length > 0, `${path}.lineItems`)
@@ -330,6 +333,10 @@ function creditNotesAndRecurring(value: Record<string, unknown>): void {
       })
       requireValue(Array.isArray(s.stagedDraftIds), `${path}.stagedDraftIds`)
       for (const draftId of s.stagedDraftIds as unknown[]) text(draftId, `${path}.stagedDraftIds`)
+      if (s.stagedRunDates !== undefined) {
+        requireValue(Array.isArray(s.stagedRunDates), `${path}.stagedRunDates`)
+        for (const runDate of s.stagedRunDates as unknown[]) text(runDate, `${path}.stagedRunDates`)
+      }
     }
   }
 }

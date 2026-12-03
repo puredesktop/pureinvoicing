@@ -60,20 +60,20 @@ export function searchInvoices(store: InvoiceStore, query: ArchiveQuery = {}) {
     const version = getVersion(store, invoice.id)
     const balance = calculateInvoiceBalance(invoice, invoiceCreditNotes(store, invoice.id))
     const standing = invoiceStanding(invoice, localToday(), balance.ledgerStatus)
-    return { id: invoice.id, number: invoice.number as number | null, numberText: issuedLabel(store, invoice) as string | null, status: 'issued', mark: standing.mark as string | null, ledgerStatus: balance.ledgerStatus, balanceDue: balance.balanceDue, creditedTotal: balance.creditedTotal, paidTotal: balance.paidTotal, daysOverdue: standing.daysOverdue, marks: invoice.marks ?? null, historical: invoice.historical,
+    return { id: invoice.id, number: invoice.number as number | null, numberText: issuedLabel(store, invoice) as string | null, status: 'issued', mark: standing.mark as string | null, ledgerStatus: balance.ledgerStatus, legacyPaidMarkOnly: balance.legacyPaidMarkOnly, balanceDue: balance.balanceDue, creditedTotal: balance.creditedTotal, paidTotal: balance.paidTotal, daysOverdue: standing.daysOverdue, marks: invoice.marks ?? null, historical: invoice.historical,
       notes: openNotes(invoice), documentCount: invoiceDocuments(store, invoice).length,
       sourceScheduleId: undefined as string | undefined, scheduledForDate: undefined as string | undefined,
       content: version.content, updatedAt: invoice.updatedAt, latestVersion: version.id as string | null,
       correctionId: Object.values(store.drafts).find(d => d.correctionOf === invoice.id)?.id ?? null }
   })
   const drafts = Object.values(store.drafts).filter(d => !d.correctionOf).map(draft => ({ id: draft.id, number: null, numberText: null,
-    status: 'draft', mark: null, ledgerStatus: null, balanceDue: null as string | null, creditedTotal: null as string | null, paidTotal: null as string | null, daysOverdue: 0, marks: null, historical: false, notes: [] as InvoiceNote[], documentCount: 0,
+    status: 'draft', mark: null, ledgerStatus: null, legacyPaidMarkOnly: false, balanceDue: null as string | null, creditedTotal: null as string | null, paidTotal: null as string | null, daysOverdue: 0, marks: null, historical: false, notes: [] as InvoiceNote[], documentCount: 0,
     sourceScheduleId: draft.sourceScheduleId, scheduledForDate: draft.scheduledForDate,
     content: draft.content, updatedAt: draft.updatedAt, latestVersion: null, correctionId: null }))
   const needle = (query.query ?? '').trim().toLocaleLowerCase()
   const status = query.status ?? 'all'
   const rows = [...issued, ...drafts].filter(row =>
-    (status === 'all' || (status === 'draft' || status === 'issued' ? row.status === status : status === 'open' ? row.status === 'issued' && row.mark !== 'paid' && row.mark !== 'credited' : row.mark === status)) &&
+    (status === 'all' || (status === 'draft' || status === 'issued' ? row.status === status : status === 'open' ? row.status === 'issued' && row.mark !== 'paid' && row.mark !== 'credited' : status === 'partially_paid' ? row.ledgerStatus === 'partially_paid' : row.mark === status)) &&
     (!query.clientId || row.content.clientId === query.clientId) && (!query.historicalOnly || row.historical) &&
     (!needle || (row.number !== null && numberMatches(row.numberText ?? String(row.number), row.number, needle)) || row.content.recipient.name.toLocaleLowerCase().includes(needle) || row.content.reference.toLocaleLowerCase().includes(needle)))
   const sortBy = query.sortBy ?? 'updatedAt', direction = query.sortDirection === 'ascending' ? 1 : -1

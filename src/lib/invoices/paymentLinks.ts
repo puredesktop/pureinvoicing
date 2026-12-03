@@ -95,10 +95,15 @@ export function buildPaymentLinkQr(raw: string | null | undefined, sizePx = 112)
 } {
   const validation = validatePaymentLinkUrl(raw)
   if (!validation.valid || !validation.url) return { validation, svg: null }
-  const svg = renderQrSvg(validation.url, {
-    sizePx,
-    quietZone: 4,
-    label: `${validation.label} QR code`,
-  })
-  return { validation, svg }
+  try {
+    const svg = renderQrSvg(validation.url, {
+      sizePx,
+      quietZone: 4,
+      label: `${validation.label} QR code`,
+    })
+    return { validation, svg }
+  } catch {
+    // Valid long URL exceeds QR capacity — fall back cleanly to clickable link without blocking preview/issuance.
+    return { validation, svg: null }
+  }
 }

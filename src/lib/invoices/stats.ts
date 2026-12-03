@@ -50,8 +50,8 @@ export function archiveStats(store: InvoiceStore, today: string = localToday()):
     const standing = invoiceStanding(invoice, today, balance.ledgerStatus)
     counts.issued++
     if (invoice.historical) counts.historical++
-    if (standing.mark === 'paid' || standing.mark === 'credited') counts.paid++
-    else { counts.awaiting++; if (standing.mark === 'overdue') counts.overdue++; if (standing.mark === 'sent') counts.sent++ }
+    if (standing.mark === 'paid') counts.paid++
+    else if (standing.mark !== 'credited' && balance.balanceDueMinor > 0n) { counts.awaiting++; if (standing.mark === 'overdue') counts.overdue++; if (standing.mark === 'sent') counts.sent++ }
     const inYear = (content.invoiceDate ?? version.issuedAt).startsWith(String(year))
     for (const map of inYear ? [perCurrency, everCurrency] : [everCurrency]) {
       const row = map.get(currency) ?? { invoiced: [], collected: [], outstanding: [], overdue: [], count: 0 }

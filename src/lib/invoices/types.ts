@@ -151,7 +151,12 @@ export interface CreditNote {
   /** Frozen sequential credit note label, e.g. CN-2026-001. */
   numberText: string
   originalInvoiceId: string
+  /** The exact issued invoice version this credit note was issued against. */
+  originalVersionId?: string
   originalInvoiceNumberText: string
+  /** Frozen party snapshots at credit note issuance so later corrections never alter this document. */
+  sender?: Party
+  recipient?: Party
   issuedAt: string
   issueDate: string
   currency: string
@@ -186,6 +191,8 @@ export interface RecurringSchedule {
   paymentLinkUrl?: string
   status: RecurringScheduleStatus
   stagedDraftIds: string[]
+  /** Persisted billing dates (YYYY-MM-DD) already staged by this schedule, independent of draft lifecycle. */
+  stagedRunDates?: string[]
   lastStagedAt?: string
   lastRunDate?: string
   createdAt: string

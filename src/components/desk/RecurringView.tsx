@@ -187,24 +187,46 @@ export function RecurringView({
 
   const saveForm = () => {
     if (!formValid) return
+    const nextRecipient = {
+      name: form.recipientName.trim(),
+      address: form.recipientAddress.trim(),
+      ...(form.recipientEmail.trim() ? { email: form.recipientEmail.trim() } : {}),
+    }
+    const nextTermsDays = form.termsDays === 'custom' ? null : Number(form.termsDays)
+    const nextLink = form.paymentLinkUrl.trim() || undefined
+
+    if (!creating && selected) {
+      // Send only fields that changed so concurrent updates (e.g. nextRunDate advanced by another copy) are preserved.
+      const patch: import('../../lib/invoices/recurring').RecurringSchedulePatch = {}
+      if (form.title.trim() !== selected.title) patch.title = form.title
+      if ((form.clientId || undefined) !== selected.clientId) patch.clientId = form.clientId || undefined
+      if (JSON.stringify(nextRecipient) !== JSON.stringify(selected.recipient)) patch.recipient = nextRecipient
+      if (form.currency !== selected.currency) patch.currency = form.currency
+      if (JSON.stringify(parsedLines) !== JSON.stringify(selected.lineItems)) patch.lineItems = parsedLines
+      if (form.cadence !== selected.cadence) patch.cadence = form.cadence
+      if (form.startDate !== selected.startDate) patch.startDate = form.startDate
+      if (form.nextRunDate !== selected.nextRunDate) patch.nextRunDate = form.nextRunDate
+      if (nextTermsDays !== selected.termsDays) patch.termsDays = nextTermsDays
+      if (form.notes !== selected.notes) patch.notes = form.notes
+      if (nextLink !== selected.paymentLinkUrl) patch.paymentLinkUrl = nextLink
+      void p.updateRecurringSchedule(selected.id, patch)
+      return
+    }
+
     setCreating(false)
     void p.saveRecurringSchedule({
-      id: creating ? undefined : selected?.id,
+      mode: 'create',
       title: form.title,
       clientId: form.clientId || undefined,
-      recipient: {
-        name: form.recipientName.trim(),
-        address: form.recipientAddress.trim(),
-        ...(form.recipientEmail.trim() ? { email: form.recipientEmail.trim() } : {}),
-      },
+      recipient: nextRecipient,
       currency: form.currency,
       lineItems: parsedLines,
       cadence: form.cadence,
       startDate: form.startDate,
       nextRunDate: form.nextRunDate,
-      termsDays: form.termsDays === 'custom' ? null : Number(form.termsDays),
+      termsDays: nextTermsDays,
       notes: form.notes,
-      paymentLinkUrl: form.paymentLinkUrl.trim() || undefined,
+      paymentLinkUrl: nextLink,
     })
   }
 
